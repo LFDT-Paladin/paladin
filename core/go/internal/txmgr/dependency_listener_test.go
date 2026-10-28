@@ -326,6 +326,7 @@ func TestNotifyDependentTransactions_FailurePropagatesToDependent(t *testing.T) 
 	require.NotNil(t, receipt)
 	assert.False(t, receipt.Success)
 	assert.Contains(t, receipt.FailureMessage, "PD012256")
+	assert.Equal(t, "domain1", receipt.Domain)
 }
 
 func TestNotifyDependentTransactions_HandleTxResumeError_LoggedAndCommitSucceeds(t *testing.T) {
