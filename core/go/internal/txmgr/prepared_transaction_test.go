@@ -123,7 +123,7 @@ func TestPreparedTransactionRealDB(t *testing.T) {
 				Function:       "doThing1",
 			},
 			ABI: abi.ABI{{Type: abi.Function, Name: "doThing1"}},
-		}, pldapi.SubmitModeAuto)
+		}, pldapi.SubmitModeAuto, false)
 		require.NoError(t, err)
 		_, err = txm.insertTransactions(ctx, dbTX, []*components.ValidatedTransaction{parentTx}, false)
 		return err

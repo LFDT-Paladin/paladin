@@ -100,24 +100,14 @@ func (t *coordinatorTransaction) notifyDependentsOfReadiness(ctx context.Context
 	return nil
 }
 
-func action_AllocateSigningIdentity(ctx context.Context, txn *coordinatorTransaction, _ common.Event) error {
-	// Make sure we have a signer identity allocated if no endorsement constraint has defined one
-	if txn.pt.Signer == "" {
-		txn.allocateSigningIdentity(ctx)
+// An endorsement constraint takes precedence over the domain's fixed signing identity. With neither, the signer
+// stays unset, as nothing has constrained who signs.
+func action_ApplyFixedSigningIdentity(ctx context.Context, txn *coordinatorTransaction, _ common.Event) error {
+	if txn.pt.Signer == "" && txn.domainSigningIdentity != "" {
+		log.L(ctx).Debugf("Domain has a fixed signing identity for TX %s - using that", txn.pt.ID.String())
+		txn.pt.Signer = txn.domainSigningIdentity
 	}
 	return nil
-}
-
-func (t *coordinatorTransaction) allocateSigningIdentity(ctx context.Context) {
-	// Use the coordinator signing identity unless Paladin config asserts something specific to use
-	if t.domainSigningIdentity != "" {
-		log.L(ctx).Debugf("Domain has a fixed signing identity for TX %s - using that", t.pt.ID.String())
-		t.pt.Signer = t.domainSigningIdentity
-		return
-	}
-
-	log.L(ctx).Debugf("No fixed or endorsement-specific signing identity for TX %s - allocating a dynamic signing identity", t.pt.ID.String())
-	t.pt.Signer = t.getCoordinatorSigningIdentity()
 }
 
 func action_NotifyDependentsOfReadiness(ctx context.Context, txn *coordinatorTransaction, _ common.Event) error {

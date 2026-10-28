@@ -326,7 +326,7 @@ func (sMgr *sequencerManager) evaluateDeployment(ctx context.Context, domain com
 	}
 
 	for _, pubTx := range publicTXs {
-		err := publicTransactionEngine.ValidateTransaction(ctx, sMgr.components.Persistence().NOTX(), pubTx)
+		err := publicTransactionEngine.ValidateTransaction(ctx, sMgr.components.Persistence().NOTX(), pubTx, false)
 		if err != nil {
 			return sMgr.revertDeploy(ctx, tx, i18n.WrapError(ctx, err, msgs.MsgSequencerInternalError, "PrepareSubmissionBatch failed"))
 		}

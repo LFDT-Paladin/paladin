@@ -72,7 +72,6 @@ type TransactionBuilderForTesting struct {
 	setDispatchedInFlight              func(txID uuid.UUID, inFlight bool)
 	setPooled                          func(txID uuid.UUID, pooled bool)
 	domainSigningIdentity              string
-	coordinatorSigningIdentity         string
 	signerAddress                      *pldtypes.EthAddress
 	latestSubmissionHash               *pldtypes.Bytes32
 	nonce                              *uint64
@@ -266,11 +265,6 @@ func (b *TransactionBuilderForTesting) HeartbeatIntervalsSinceStateChange(heartb
 
 func (b *TransactionBuilderForTesting) DomainSigningIdentity(domainSigningIdentity string) *TransactionBuilderForTesting {
 	b.domainSigningIdentity = domainSigningIdentity
-	return b
-}
-
-func (b *TransactionBuilderForTesting) CoordinatorSigningIdentity(identity string) *TransactionBuilderForTesting {
-	b.coordinatorSigningIdentity = identity
 	return b
 }
 
@@ -675,7 +669,6 @@ func (b *TransactionBuilderForTesting) Build() (*coordinatorTransaction, *transa
 		b.originatorNode,
 		b.nodeName,
 		privateTransaction,
-		func() string { return b.coordinatorSigningIdentity },
 		transportWriter,
 		clock,
 		queueEventForCoordinator,

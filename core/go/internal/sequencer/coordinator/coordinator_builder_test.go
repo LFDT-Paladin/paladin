@@ -379,6 +379,7 @@ func (b *CoordinatorBuilderForTesting) Build() (*coordinator, *CoordinatorDepend
 	transportManager := componentsmocks.NewTransportManager(b.t)
 	transportManager.On("LocalNodeName").Return(localNode).Maybe()
 	mocks.AllComponents.On("SequencerManager").Return(mocks.SequencerManager).Maybe()
+	mocks.AllComponents.On("TxManager").Return(mocks.TXManager).Maybe()
 	mocks.AllComponents.On("StateManager").Return(mocks.StateManager).Maybe()
 	mocks.AllComponents.On("Persistence").Return(mp.P).Maybe()
 

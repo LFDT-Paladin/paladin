@@ -1909,7 +1909,7 @@ func TestCoordinator_WhenActiveAndEpochChangesWithSigningUsedAndOnlyPooledTxs_Ro
 		CurrentActiveCoordinator("node2").
 		CurrentBlockHeight(150). // effectiveBlockHeight is already updated by getAndRefreshBlockHeight
 		CoordinatorSelectionBlockRange(50).
-		SigningIdentityUsed(true). // a transaction retrieved the signing identity since the last rotation
+		SigningIdentityUsed(true). // a transaction was dispatched under the signing identity since the last rotation
 		PooledTransactions(pooledTx).
 		CoordinatorSelectionMode(prototk.ContractConfig_COORDINATOR_ENDORSER).
 		Build()
@@ -1922,7 +1922,7 @@ func TestCoordinator_WhenActiveAndEpochChangesWithSigningUsedAndOnlyPooledTxs_Ro
 	// action_NewSigningIdentity rotated the key in place
 	assert.NotEqual(t, prevIdentity, c.signingIdentity.value, "signing identity must be refreshed on epoch boundary when used")
 	// The pooled transaction stays in the pool: transaction selection is independent of key rotation.
-	// When it is eventually dispatched it will call getCoordinatorSigningIdentity and receive the new key.
+	// When it is eventually dispatched it is sent from the new key.
 	assert.Equal(t, 1, len(c.transactionsByID), "transaction must remain registered after in-place key rotation")
 	assert.Equal(t, 1, len(c.pooledTransactions), "pooled transaction stays in pool; selection is not triggered by key rotation")
 }

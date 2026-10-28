@@ -294,7 +294,7 @@ func (tm *txManager) prepareTransactionNewDBTX(ctx context.Context, tx *pldapi.T
 func (tm *txManager) CallTransaction(ctx context.Context, dbTX persistence.DBTX, result any, call *pldapi.TransactionCall) (err error) {
 	ctx = log.WithComponent(ctx, "txmanager")
 
-	txi, err := tm.resolveNewTransaction(ctx, dbTX, &call.TransactionInput, pldapi.SubmitModeCall)
+	txi, err := tm.resolveNewTransaction(ctx, dbTX, &call.TransactionInput, pldapi.SubmitModeCall, false)
 	if err != nil {
 		return err
 	}
@@ -363,7 +363,9 @@ func (tm *txManager) PrepareChainedPrivateTransaction(ctx context.Context, dbTX 
 	if tx.IdempotencyKey == "" {
 		return nil, i18n.NewError(ctx, msgs.MsgTxMgrPrivateChainedTXIdemKey)
 	}
-	newTX, err := tm.resolveNewTransaction(ctx, dbTX, tx, submitMode)
+	// A chained transaction may be prepared without a sender, which must then be resolved with
+	// ResolveChainedPrivateTransactionSender before it is persisted
+	newTX, err := tm.resolveNewTransaction(ctx, dbTX, tx, submitMode, tx.From == "")
 	if err == nil {
 		chained = &components.ChainedPrivateTransaction{
 			OriginalSenderLocator: originalSender,
@@ -376,6 +378,17 @@ func (tm *txManager) PrepareChainedPrivateTransaction(ctx context.Context, dbTX 
 		}
 	}
 	return chained, err
+}
+
+func (tm *txManager) ResolveChainedPrivateTransactionSender(ctx context.Context, dbTX persistence.DBTX, chained *components.ChainedPrivateTransaction, from string) error {
+	ctx = log.WithComponent(ctx, "txmanager")
+	localFrom, qualifiedFrom, err := tm.resolveLocalSender(ctx, dbTX, from)
+	if err != nil {
+		return err
+	}
+	chained.NewTransaction.LocalFrom = localFrom
+	chained.NewTransaction.Transaction.From = qualifiedFrom
+	return nil
 }
 
 func (tm *txManager) ChainPrivateTransactions(ctx context.Context, dbTX persistence.DBTX, chainedTxns []*components.ChainedPrivateTransaction) error {
@@ -492,7 +505,7 @@ func (tm *txManager) processNewTransactions(ctx context.Context, dbTX persistenc
 	txIDs = make([]uuid.UUID, len(txs))
 
 	for i, tx := range txs {
-		txi, err := tm.resolveNewTransaction(ctx, dbTX, tx, submitMode)
+		txi, err := tm.resolveNewTransaction(ctx, dbTX, tx, submitMode, false)
 		if err != nil {
 			return nil, err
 		}
@@ -522,7 +535,7 @@ func (tm *txManager) processNewTransactions(ctx context.Context, dbTX persistenc
 				ptx.From, err = pldtypes.ParseEthAddress(resolvedKey.Verifier.Verifier)
 			}
 			if err == nil {
-				err = tm.publicTxMgr.ValidateTransaction(ctx, dbTX, ptx)
+				err = tm.publicTxMgr.ValidateTransaction(ctx, dbTX, ptx, false)
 			}
 			if err != nil {
 				return nil, err
@@ -610,7 +623,7 @@ func (tm *txManager) resolvePrivateDomain(ctx context.Context, dbTX persistence.
 	return nil
 }
 
-func (tm *txManager) resolveNewTransaction(ctx context.Context, dbTX persistence.DBTX, tx *pldapi.TransactionInput, submitMode pldapi.SubmitMode) (*components.ValidatedTransaction, error) {
+func (tm *txManager) resolveNewTransaction(ctx context.Context, dbTX persistence.DBTX, tx *pldapi.TransactionInput, submitMode pldapi.SubmitMode, unresolvedSender bool) (*components.ValidatedTransaction, error) {
 	txID := uuid.New()
 	// Useful to have a correlation from transactionID to idempotencyKey in the logs
 	log.L(ctx).Debugf("Resolving new transaction TransactionID: %s, idempotencyKey: %s ", txID, tx.IdempotencyKey)
@@ -643,29 +656,14 @@ func (tm *txManager) resolveNewTransaction(ctx context.Context, dbTX persistence
 	tx.Data = normalizedJSON
 
 	var localFrom string
-	bypassFromCheck := submitMode == pldapi.SubmitModePrepare || /* no checking on from for prepare */
+	bypassFromCheck := unresolvedSender ||
+		submitMode == pldapi.SubmitModePrepare || /* no checking on from for prepare */
 		(submitMode == pldapi.SubmitModeCall && tx.From == "") /* call is allowed no sender */
 	if !bypassFromCheck {
-		if strings.HasPrefix(tx.From, "eth_address:") {
-			addr := strings.TrimPrefix(tx.From, "eth_address:")
-			if _, err := pldtypes.ParseEthAddress(addr); err != nil {
-				return nil, i18n.WrapError(ctx, err, msgs.MsgTxMgrVerifierNotEthAddress, addr)
-			}
-			// Doing the reverse lookup here means that we can persist the identifier on the transaction. It does mean that the
-			// identifier will later be resolved back to the verifier but this should just be a cache read
-			mapping, err := tm.keyManager.ReverseKeyLookup(ctx, dbTX, algorithms.ECDSA_SECP256K1, verifiers.ETH_ADDRESS, addr)
-			if err != nil {
-				return nil, err
-			}
-			tx.From = mapping.Identifier
+		localFrom, tx.From, err = tm.resolveLocalSender(ctx, dbTX, tx.From)
+		if err != nil {
+			return nil, err
 		}
-
-		identifier, node, err := pldtypes.PrivateIdentityLocator(tx.From).Validate(ctx, tm.localNodeName, false)
-		if err != nil || node != tm.localNodeName {
-			return nil, i18n.WrapError(ctx, err, msgs.MsgTxMgrPublicSenderNotValidLocal, tx.From)
-		}
-		localFrom = identifier
-		tx.From = fmt.Sprintf("%s@%s", identifier, node)
 	}
 
 	return &components.ValidatedTransaction{
@@ -681,6 +679,30 @@ func (tm *txManager) resolveNewTransaction(ctx context.Context, dbTX persistence
 		},
 		PublicTxData: publicTxData,
 	}, nil
+}
+
+// resolveLocalSender returns the unqualified identifier of a sender that must be local to this node, and its
+// fully qualified locator.
+func (tm *txManager) resolveLocalSender(ctx context.Context, dbTX persistence.DBTX, from string) (string, string, error) {
+	if strings.HasPrefix(from, "eth_address:") {
+		addr := strings.TrimPrefix(from, "eth_address:")
+		if _, err := pldtypes.ParseEthAddress(addr); err != nil {
+			return "", "", i18n.WrapError(ctx, err, msgs.MsgTxMgrVerifierNotEthAddress, addr)
+		}
+		// Doing the reverse lookup here means that we can persist the identifier on the transaction. It does mean that the
+		// identifier will later be resolved back to the verifier but this should just be a cache read
+		mapping, err := tm.keyManager.ReverseKeyLookup(ctx, dbTX, algorithms.ECDSA_SECP256K1, verifiers.ETH_ADDRESS, addr)
+		if err != nil {
+			return "", "", err
+		}
+		from = mapping.Identifier
+	}
+
+	identifier, node, err := pldtypes.PrivateIdentityLocator(from).Validate(ctx, tm.localNodeName, false)
+	if err != nil || node != tm.localNodeName {
+		return "", "", i18n.WrapError(ctx, err, msgs.MsgTxMgrPublicSenderNotValidLocal, from)
+	}
+	return identifier, fmt.Sprintf("%s@%s", identifier, node), nil
 }
 
 func (tm *txManager) ResolveTransactionInputs(ctx context.Context, dbTX persistence.DBTX, tx *pldapi.TransactionInput) (*components.ResolvedFunction, *abi.ComponentValue, pldtypes.RawJSON, error) {

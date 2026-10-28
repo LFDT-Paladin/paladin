@@ -24,6 +24,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/coordinator/transaction"
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/syncpoints"
 	"github.com/LFDT-Paladin/paladin/core/pkg/persistence"
+	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 )
 
 type queuedDispatch struct {
@@ -159,6 +160,9 @@ func (c *coordinator) dispatchBatch(ctx context.Context, batch []queuedDispatch)
 	// re-writes everything from the in-memory batch, retrying indefinitely with backoff. The batch's
 	// transactions stay dispatched throughout and are persisted when a retry succeeds.
 	err := c.dispatchCommitErrorRetry.Do(ctx, func(_ int) (bool, error) {
+		if err := c.allocateSigningIdentity(dispatchBatch); err != nil {
+			return true, err
+		}
 		return true, c.syncPoints.PersistDispatchBatch(ctx, dispatchBatch)
 	})
 	if err != nil {
@@ -175,6 +179,51 @@ func (c *coordinator) dispatchBatch(ctx context.Context, batch []queuedDispatch)
 			log.L(ctx).Errorf("error handling chained children after dispatch: %v", err)
 		}
 	}
+}
+
+// allocateSigningIdentity gives everything in the batch that was prepared without a signer the coordinator signing
+// identity current now. The signing identity only rotates while the dispatch loop is stopped, so nonce order on
+// one address follows dispatch order, and a transaction can never be sent from a newer address than a dependency
+// that has not yet confirmed. It runs on the coordinator's context, so stopping the loop cannot fail an attempt
+// part way through, and it is safe to repeat as anything that already has a sender is left as it is.
+func (c *coordinator) allocateSigningIdentity(batch *syncpoints.DispatchBatch) error {
+	ctx := c.ctx
+	dbTX := c.components.Persistence().NOTX()
+	var from *pldtypes.EthAddress
+	for _, pd := range batch.Dispatches() {
+		for _, publicDispatch := range pd.Dispatch.PublicDispatches {
+			for _, publicTx := range publicDispatch.PublicTxs {
+				if publicTx.From != nil {
+					continue
+				}
+				if from == nil {
+					identity := c.getCoordinatorSigningIdentity()
+					var err error
+					from, err = c.components.KeyManager().ResolveEthAddressNewDatabaseTX(ctx, identity)
+					if err != nil {
+						return err
+					}
+				}
+				publicTx.From = from
+			}
+		}
+		for _, chained := range pd.Dispatch.PrivateDispatches {
+			if chained.NewTransaction.Transaction.From != "" {
+				continue
+			}
+			identity := c.getCoordinatorSigningIdentity()
+			err := c.components.TxManager().ResolveChainedPrivateTransactionSender(ctx, dbTX, chained, identity)
+			if err != nil {
+				return err
+			}
+		}
+		for _, prepared := range pd.Dispatch.PreparedTransactions {
+			if prepared.Transaction.From == "" {
+				prepared.Transaction.From = c.getCoordinatorSigningIdentity()
+			}
+		}
+	}
+	return nil
 }
 
 // handleChainedChildren submits the chained child transactions produced by a dispatch into the sequencer

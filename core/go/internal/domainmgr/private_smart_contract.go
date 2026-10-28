@@ -406,8 +406,9 @@ func (dc *domainContract) EndorseTransaction(ctx context.Context, dqc components
 }
 
 func (dc *domainContract) PrepareTransaction(ctx context.Context, dqc components.DomainQueryContext, readTX persistence.DBTX, tx *components.PrivateTransaction) (*components.PrepareTransactionResult, error) {
-	if tx.PreAssembly == nil || tx.PreAssembly.TransactionSpecification == nil ||
-		tx.PostAssembly == nil || tx.Signer == "" {
+	// An unset signer means nothing has constrained who signs, so the result has no signer unless the domain
+	// requires one
+	if tx.PreAssembly == nil || tx.PreAssembly.TransactionSpecification == nil || tx.PostAssembly == nil {
 		return nil, i18n.NewError(ctx, msgs.MsgDomainTXIncompletePrepareTransaction)
 	}
 

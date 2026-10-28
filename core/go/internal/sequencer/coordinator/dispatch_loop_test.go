@@ -27,7 +27,10 @@ import (
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/common"
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/coordinator/transaction"
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/syncpoints"
+	"github.com/LFDT-Paladin/paladin/core/mocks/componentsmocks"
 	"github.com/LFDT-Paladin/paladin/core/mocks/coordinatortransactionmocks"
+	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldapi"
+	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	mock "github.com/stretchr/testify/mock"
@@ -455,13 +458,62 @@ func plainDispatch() *syncpoints.PendingDispatch {
 }
 
 func chainedDispatch() *syncpoints.PendingDispatch {
-	return &syncpoints.PendingDispatch{
-		Dispatch: &syncpoints.TransactionDispatch{
-			PrivateDispatches: []*components.ChainedPrivateTransaction{
-				{NewTransaction: &components.ValidatedTransaction{}},
-			},
+	return chainedDispatchOf(chainedChild("sender@node1"))
+}
+
+// chainedDispatchOf builds a pending dispatch carrying the given chained children, in order.
+func chainedDispatchOf(children ...*components.ValidatedTransaction) *syncpoints.PendingDispatch {
+	pd := &syncpoints.PendingDispatch{Dispatch: &syncpoints.TransactionDispatch{}}
+	for _, child := range children {
+		pd.Dispatch.PrivateDispatches = append(pd.Dispatch.PrivateDispatches, &components.ChainedPrivateTransaction{NewTransaction: child})
+	}
+	return pd
+}
+
+// chainedChild builds a chained child transaction with the given sender, which is empty if it has not been allocated.
+func chainedChild(from string) *components.ValidatedTransaction {
+	return &components.ValidatedTransaction{
+		ResolvedTransaction: components.ResolvedTransaction{
+			Transaction: &pldapi.Transaction{TransactionBase: pldapi.TransactionBase{From: from}},
 		},
 	}
+}
+
+// publicDispatch builds a pending dispatch with a single public transaction sent from the given address, which
+// is nil if it has not been allocated.
+func publicDispatch(from *pldtypes.EthAddress) *syncpoints.PendingDispatch {
+	return &syncpoints.PendingDispatch{
+		Dispatch: &syncpoints.TransactionDispatch{
+			PublicDispatches: []*syncpoints.PublicDispatch{{
+				PublicTxs: []*components.PublicTxSubmission{{
+					PublicTxInput: pldapi.PublicTxInput{From: from},
+				}},
+			}},
+		},
+	}
+}
+
+// preparedDispatch builds a pending dispatch with a single prepared transaction with the given sender, which is
+// empty if it has not been allocated.
+func preparedDispatch(from string) *syncpoints.PendingDispatch {
+	return &syncpoints.PendingDispatch{
+		Dispatch: &syncpoints.TransactionDispatch{
+			PreparedTransactions: []*components.PreparedTransactionWithRefs{{
+				PreparedTransactionBase: &pldapi.PreparedTransactionBase{
+					Transaction: pldapi.TransactionInput{TransactionBase: pldapi.TransactionBase{From: from}},
+				},
+			}},
+		},
+	}
+}
+
+// setupSigningIdentityMocks wires the KeyManager mock for tests that allocate the coordinator signing identity
+// to public transactions. Tests add their own expectations for resolving the identity's address.
+func setupSigningIdentityMocks(t *testing.T, mocks *CoordinatorDependencyMocks) *componentsmocks.KeyManager {
+	t.Helper()
+	mockKeyManager := componentsmocks.NewKeyManager(t)
+	mocks.AllComponents.On("KeyManager").Return(mockKeyManager).Maybe()
+	return mockKeyManager
 }
 
 // TestDispatchBatch_HandsOffChainedChildren verifies that after the batch commits, a dispatch carrying a
@@ -507,6 +559,47 @@ func TestDispatchBatch_PersistError_Retries(t *testing.T) {
 	mocks.Persistence.Mock.ExpectCommit()
 
 	c.dispatchBatch(ctx, []queuedDispatch{newDispatchQueued(t, pd)})
+}
+
+// TestDispatchBatch_SigningIdentityResolveError_Retries verifies that a failure to resolve the address of the
+// signing identity allocated to a public transaction is retried with the batch commit.
+func TestDispatchBatch_SigningIdentityResolveError_Retries(t *testing.T) {
+	ctx := t.Context()
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Context(ctx).Build()
+	require.NoError(t, action_NewSigningIdentity(ctx, c, nil))
+
+	identityAddr := pldtypes.RandAddress()
+	keyManager := setupSigningIdentityMocks(t, mocks)
+	keyManager.On("ResolveEthAddressNewDatabaseTX", mock.Anything, mock.Anything).Return(nil, errors.New("resolve failed")).Once()
+	keyManager.On("ResolveEthAddressNewDatabaseTX", mock.Anything, mock.Anything).Return(identityAddr, nil).Once()
+	mocks.SyncPoints.EXPECT().PersistDispatchBatch(mock.Anything, mock.Anything).Return(nil).Once()
+
+	pd := publicDispatch(nil)
+	c.dispatchBatch(ctx, []queuedDispatch{newDispatchQueued(t, pd)})
+
+	assert.Equal(t, identityAddr, pd.Dispatch.PublicDispatches[0].PublicTxs[0].From)
+}
+
+// TestDispatchBatch_ChainedSenderResolveError_Retries verifies that a failure to resolve the signing identity
+// allocated to a chained transaction is retried with the batch commit, which only persists once it resolves.
+func TestDispatchBatch_ChainedSenderResolveError_Retries(t *testing.T) {
+	ctx := t.Context()
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Context(ctx).Build()
+	require.NoError(t, action_NewSigningIdentity(ctx, c, nil))
+	identity := c.signingIdentity.value
+
+	child := chainedChild("")
+	isChild := mock.MatchedBy(func(chained *components.ChainedPrivateTransaction) bool {
+		return chained.NewTransaction == child
+	})
+	mocks.TXManager.On("ResolveChainedPrivateTransactionSender", mock.Anything, mock.Anything, isChild, identity).Return(errors.New("resolve failed")).Once()
+	mocks.TXManager.On("ResolveChainedPrivateTransactionSender", mock.Anything, mock.Anything, isChild, identity).Return(nil).Once()
+	mocks.SyncPoints.EXPECT().PersistDispatchBatch(mock.Anything, mock.Anything).Return(nil).Once()
+	mocks.SequencerManager.EXPECT().HandleNewTx(mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mocks.Persistence.Mock.ExpectBegin()
+	mocks.Persistence.Mock.ExpectCommit()
+
+	c.dispatchBatch(ctx, []queuedDispatch{newDispatchQueued(t, chainedDispatchOf(child))})
 }
 
 // TestDispatchBatch_PersistError_ContextCancelled_SkipsChainedHandoff verifies that when the batch commit
@@ -556,4 +649,71 @@ func TestDispatchBatch_ChainedChildError_LogsAndContinues(t *testing.T) {
 	mocks.Persistence.Mock.ExpectRollback()
 
 	c.dispatchBatch(ctx, []queuedDispatch{newDispatchQueued(t, chainedDispatch())})
+}
+
+// TestDispatchBatch_AllocatesSigningIdentityToUnsetSenders verifies that every public, chained and prepared
+// transaction in a batch that was prepared without a sender is given the coordinator signing identity current
+// at dispatch, resolving its address once for the batch, and that a sender set at prepare time is left alone.
+func TestDispatchBatch_AllocatesSigningIdentityToUnsetSenders(t *testing.T) {
+	ctx := t.Context()
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Context(ctx).Build()
+	require.NoError(t, action_NewSigningIdentity(ctx, c, nil))
+	identity := c.signingIdentity.value
+
+	identityAddr := pldtypes.RandAddress()
+	keyManager := setupSigningIdentityMocks(t, mocks)
+	keyManager.On("ResolveEthAddressNewDatabaseTX", mock.Anything, identity).Return(identityAddr, nil).Once()
+
+	unsetChild := chainedChild("")
+	setChild := chainedChild("notary@node1")
+	mocks.TXManager.On("ResolveChainedPrivateTransactionSender", mock.Anything, mock.Anything, mock.MatchedBy(func(chained *components.ChainedPrivateTransaction) bool {
+		return chained.NewTransaction == unsetChild
+	}), identity).Return(nil).Once()
+
+	mocks.SyncPoints.EXPECT().PersistDispatchBatch(mock.Anything, mock.Anything).Return(nil)
+	mocks.SequencerManager.EXPECT().HandleNewTx(mock.Anything, mock.Anything, mock.Anything).Return(nil).Twice()
+	mocks.Persistence.Mock.ExpectBegin()
+	mocks.Persistence.Mock.ExpectCommit()
+	mocks.Persistence.Mock.ExpectBegin()
+	mocks.Persistence.Mock.ExpectCommit()
+
+	setFrom := pldtypes.RandAddress()
+	unsetPublic1 := publicDispatch(nil)
+	setPublic := publicDispatch(setFrom)
+	unsetPublic2 := publicDispatch(nil)
+	unsetPrepared := preparedDispatch("")
+	setPrepared := preparedDispatch("required@node1")
+
+	c.dispatchBatch(ctx, []queuedDispatch{
+		newDispatchQueued(t, unsetPublic1),
+		newDispatchQueued(t, setPublic),
+		newDispatchQueued(t, unsetPublic2),
+		newDispatchQueued(t, chainedDispatchOf(unsetChild, setChild)),
+		newDispatchQueued(t, unsetPrepared),
+		newDispatchQueued(t, setPrepared),
+	})
+
+	assert.Equal(t, identityAddr, unsetPublic1.Dispatch.PublicDispatches[0].PublicTxs[0].From)
+	assert.Equal(t, setFrom, setPublic.Dispatch.PublicDispatches[0].PublicTxs[0].From)
+	assert.Equal(t, identityAddr, unsetPublic2.Dispatch.PublicDispatches[0].PublicTxs[0].From)
+	assert.Equal(t, "notary@node1", setChild.Transaction.From)
+	assert.Equal(t, identity, unsetPrepared.Dispatch.PreparedTransactions[0].Transaction.From)
+	assert.Equal(t, "required@node1", setPrepared.Dispatch.PreparedTransactions[0].Transaction.From)
+	assert.True(t, c.signingIdentity.used)
+}
+
+// TestDispatchBatch_NoUnsetSenders_DoesNotUseSigningIdentity verifies that the signing identity is only marked
+// used when something is dispatched under it.
+func TestDispatchBatch_NoUnsetSenders_DoesNotUseSigningIdentity(t *testing.T) {
+	ctx := t.Context()
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Build()
+	require.NoError(t, action_NewSigningIdentity(ctx, c, nil))
+	mocks.SyncPoints.EXPECT().PersistDispatchBatch(mock.Anything, mock.Anything).Return(nil)
+
+	c.dispatchBatch(ctx, []queuedDispatch{
+		newDispatchQueued(t, publicDispatch(pldtypes.RandAddress())),
+		newDispatchQueued(t, preparedDispatch("required@node1")),
+	})
+
+	assert.False(t, c.signingIdentity.used)
 }

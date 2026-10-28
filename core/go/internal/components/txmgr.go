@@ -154,6 +154,7 @@ type TXManager interface {
 	LoadBlockchainEventListeners() error
 	NotifyStatesDBChanged(ctx context.Context) // called by state manager after committing DB TXs writing new states that might fill in gaps
 	PrepareChainedPrivateTransaction(ctx context.Context, dbTX persistence.DBTX, originalSender string, originalTxID uuid.UUID, originalDomain string, originalDomainAddress *pldtypes.EthAddress, txToChain *pldapi.TransactionInput, submitMode pldapi.SubmitMode) (*ChainedPrivateTransaction, error)
+	ResolveChainedPrivateTransactionSender(ctx context.Context, dbTX persistence.DBTX, chained *ChainedPrivateTransaction, from string) error
 	ChainPrivateTransactions(ctx context.Context, dbTX persistence.DBTX, txis []*ChainedPrivateTransaction) error
 	WritePreparedTransactions(ctx context.Context, dbTX persistence.DBTX, prepared []*PreparedTransactionWithRefs) error
 	BlockedByDependencies(ctx context.Context, dbTX persistence.DBTX, tx *ValidatedTransaction) (bool, error)

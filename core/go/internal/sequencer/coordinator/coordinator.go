@@ -48,7 +48,7 @@ import (
 type signingIdentityState struct {
 	mu    sync.Mutex
 	value string
-	used  bool // set when a transaction first retrieves the signing identity; cleared on key rotation
+	used  bool // set when anything is first dispatched under the signing identity; cleared on key rotation
 }
 
 // Coordinator is the interface that consumers should use to interact with the coordinator.

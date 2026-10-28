@@ -285,7 +285,6 @@ func (c *coordinator) newCoordinatorTransaction(ctx context.Context, originator 
 		originatorNode,
 		nodeName,
 		pt,
-		c.getCoordinatorSigningIdentity,
 		c.transportWriter,
 		c.clock,
 		c.queueEventInternal,

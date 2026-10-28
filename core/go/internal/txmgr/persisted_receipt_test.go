@@ -498,7 +498,7 @@ func TestFinalizeTransactionsInsertOkChained(t *testing.T) {
 				Function:       "doThing1",
 			},
 			ABI: abi.ABI{{Type: abi.Function, Name: "doThing1"}},
-		}, pldapi.SubmitModeAuto)
+		}, pldapi.SubmitModeAuto, false)
 		require.NoError(t, err)
 		chainedTx.Transaction.ABIReference = chainedTx.Function.ABIReference
 

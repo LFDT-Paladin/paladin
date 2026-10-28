@@ -282,7 +282,7 @@ func TestTransactionLifecycleRealKeyMgrAndDB(t *testing.T) {
 
 	// The rest we submit as as batch
 	for _, tx := range txs[1:] {
-		err := ptm.ValidateTransaction(ctx, ptm.p.NOTX(), tx)
+		err := ptm.ValidateTransaction(ctx, ptm.p.NOTX(), tx, false)
 		require.NoError(t, err)
 	}
 	var batch []*pldapi.PublicTx
@@ -882,7 +882,7 @@ func TestGasEstimateFactor(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, ptm.ValidateTransaction(ctx, ptm.p.NOTX(), tx))
+	require.NoError(t, ptm.ValidateTransaction(ctx, ptm.p.NOTX(), tx, false))
 	assert.Equal(t, pldtypes.MustParseHexUint64("0xc5f0"), *tx.Gas)
 }
 
@@ -1117,16 +1117,34 @@ func TestPreInitError(t *testing.T) {
 }
 
 func TestValidateTransactionMissingFrom(t *testing.T) {
-	ctx := context.Background()
-	_, ptm, _, done := newTestPublicTxManager(t, false)
-	defer done()
+	gas := pldtypes.HexUint64(21000)
+	zeroGas := pldtypes.HexUint64(0)
+	for name, tc := range map[string]struct {
+		gas              *pldtypes.HexUint64
+		allowUnsetSender bool
+		expectError      bool
+	}{
+		"sender required":                  {gas: &gas, expectError: true},
+		"unset sender allowed with gas":    {gas: &gas, allowUnsetSender: true},
+		"unset sender allowed without gas": {allowUnsetSender: true, expectError: true},
+		"unset sender allowed, zero gas":   {gas: &zeroGas, allowUnsetSender: true, expectError: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ptm, _, done := newTestPublicTxManager(t, false)
+			defer done()
 
-	err := ptm.ValidateTransaction(ctx, ptm.p.NOTX(), &components.PublicTxSubmission{
-		PublicTxInput: pldapi.PublicTxInput{
-			From: nil, // Missing From address
-		},
-	})
-	assert.Error(t, err)
+			err := ptm.ValidateTransaction(t.Context(), ptm.p.NOTX(), &components.PublicTxSubmission{
+				PublicTxInput: pldapi.PublicTxInput{
+					PublicTxOptions: pldapi.PublicTxOptions{Gas: tc.gas},
+				},
+			}, tc.allowUnsetSender)
+			if tc.expectError {
+				assert.Regexp(t, "PD011936", err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
 }
 
 func TestWriteNewTransactionsEmptyList(t *testing.T) {

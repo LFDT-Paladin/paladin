@@ -241,7 +241,7 @@ func (ptm *pubTxManager) SingleTransactionSubmit(ctx context.Context, txi *compo
 
 	var txs []*pldapi.PublicTx
 	err = ptm.p.Transaction(ctx, func(ctx context.Context, dbTX persistence.DBTX) error {
-		err := ptm.ValidateTransaction(ctx, dbTX, txi)
+		err := ptm.ValidateTransaction(ctx, dbTX, txi, false)
 		if err == nil {
 			txs, err = ptm.WriteNewTransactions(ctx, dbTX, []*components.PublicTxSubmission{txi})
 		}
@@ -253,11 +253,12 @@ func (ptm *pubTxManager) SingleTransactionSubmit(ctx context.Context, txi *compo
 	return tx, err
 }
 
-func (ptm *pubTxManager) ValidateTransaction(ctx context.Context, dbTX persistence.DBTX, txi *components.PublicTxSubmission) error {
+func (ptm *pubTxManager) ValidateTransaction(ctx context.Context, dbTX persistence.DBTX, txi *components.PublicTxSubmission, allowUnsetSender bool) error {
 	ctx = log.WithComponent(ctx, "publictxnmanager")
 	log.L(ctx).Tracef("ValidateTransaction transaction: %+v", txi)
 
-	if txi.From == nil {
+	// Estimating gas needs a sender, so a transaction may only be validated without one if its gas is already set
+	if txi.From == nil && (!allowUnsetSender || txi.Gas == nil || *txi.Gas == 0) {
 		return i18n.NewError(ctx, msgs.MsgInvalidTXMissingFromAddr)
 	}
 
