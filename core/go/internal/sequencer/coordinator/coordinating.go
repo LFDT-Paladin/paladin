@@ -545,6 +545,25 @@ func validator_TransactionStateTransitionTo(states ...transaction.State) statema
 	}
 }
 
+// postAssemblyStates are the states in which a transaction holds assembled outputs that are not yet confirmed.
+var postAssemblyStates = []transaction.State{
+	transaction.State_Signing,
+	transaction.State_Endorsement_Gathering,
+	transaction.State_Blocked,
+	transaction.State_Confirming_Dispatchable,
+	transaction.State_Preparing,
+	transaction.State_Ready_For_Dispatch,
+	transaction.State_Dispatched,
+}
+
+// A transaction's assembled outputs are discarded whenever it leaves the post-assembly states for any state
+// other than State_Confirmed.
+var validator_AssembledOutputsDiscarded = statemachine.ValidatorAnd(
+	validator_TransactionStateTransitionFrom(postAssemblyStates...),
+	statemachine.ValidatorNot(validator_TransactionStateTransitionTo(postAssemblyStates...)),
+	statemachine.ValidatorNot(validator_TransactionStateTransitionTo(transaction.State_Confirmed)),
+)
+
 func action_CleanUpTransactionsNotYetDispatched(ctx context.Context, c *coordinator, _ common.Event) error {
 	txns := c.getTransactionsNotInStates(ctx, []transaction.State{
 		transaction.State_Dispatched,

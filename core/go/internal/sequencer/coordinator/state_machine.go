@@ -755,15 +755,13 @@ var stateDefinitionsMap = StateDefinitions{
 			common.Event_TransactionStateTransition: {
 				Match: statemachine.MatchAll,
 				Handlers: []EventHandler{{
-					// This TX is leaving dispatched after being reverted on chain, cancel any transaction being assembled
-					// This could be more nuanced if we could capture the set of potential states that are being removed
-					// as part of unwinding the dependency chain, and only repool the transaction once assembly is complete if
-					// it is using one of these potential outputs as an input.
-					Validator: statemachine.ValidatorAnd(
-						validator_TransactionStateTransitionFrom(transaction.State_Dispatched),
-						validator_TransactionStateTransitionTo(transaction.State_Pooled, transaction.State_Reverted),
-					),
-					Actions: []ActionRule{{If: guard_HasTransactionAssembling, Action: action_cancelCurrentlyAssemblingTransaction}},
+					// An assembled transaction's outputs have been discarded, and the assembly in flight may have
+					// chosen one of them as an input, so cancel it. This could be more nuanced if we could capture
+					// the set of potential states that are being removed as part of unwinding the dependency chain,
+					// and only repool the transaction once assembly is complete if it is using one of these potential
+					// outputs as an input.
+					Validator: validator_AssembledOutputsDiscarded,
+					Actions:   []ActionRule{{If: guard_HasTransactionAssembling, Action: action_cancelCurrentlyAssemblingTransaction}},
 				}, {
 					Validator: validator_TransactionStateTransitionFrom(transaction.State_Assembling),
 					Actions:   []ActionRule{{Action: action_ClearAssemblyInFlight}},
@@ -938,15 +936,13 @@ var stateDefinitionsMap = StateDefinitions{
 			common.Event_TransactionStateTransition: {
 				Match: statemachine.MatchAll,
 				Handlers: []EventHandler{{
-					// This TX is leaving dispatched after being reverted on chain, cancel any transaction being assembled
-					// This could be more nuanced if we could capture the set of potential states that are being removed
-					// as part of unwinding the dependency chain, and only repool the transaction once assembly is complete if
-					// it is using one of these potential outputs as an input.
-					Validator: statemachine.ValidatorAnd(
-						validator_TransactionStateTransitionFrom(transaction.State_Dispatched),
-						validator_TransactionStateTransitionTo(transaction.State_Pooled, transaction.State_Reverted),
-					),
-					Actions: []ActionRule{{If: guard_HasTransactionAssembling, Action: action_cancelCurrentlyAssemblingTransaction}},
+					// An assembled transaction's outputs have been discarded, and the assembly in flight may have
+					// chosen one of them as an input, so cancel it. This could be more nuanced if we could capture
+					// the set of potential states that are being removed as part of unwinding the dependency chain,
+					// and only repool the transaction once assembly is complete if it is using one of these potential
+					// outputs as an input.
+					Validator: validator_AssembledOutputsDiscarded,
+					Actions:   []ActionRule{{If: guard_HasTransactionAssembling, Action: action_cancelCurrentlyAssemblingTransaction}},
 				}, {
 					Validator: validator_TransactionStateTransitionFrom(transaction.State_Assembling),
 					Actions:   []ActionRule{{Action: action_ClearAssemblyInFlight}},
