@@ -1184,12 +1184,11 @@ var stateDefinitionsMap = StateDefinitions{
 							Actions: []ActionRule{{Action: action_ProcessDelegatedTransactions}},
 						},
 						{
-							// Move to active if the current active coordinator has gone idle regardless of priority
-							To: State_Active,
-							If: statemachine.GuardAnd(
-								statemachine.GuardNot(guard_IsHigherPriorityThanCurrentActive),
-								guard_InactiveGracePeriodExceeded,
-							),
+							// Move to active if the current active coordinator has gone idle regardless of priority, as
+							// there is no live coordinator to hand over
+							To:      State_Active,
+							If:      guard_InactiveGracePeriodExceeded,
+							Actions: []ActionRule{{Action: action_ProcessDelegatedTransactions}},
 						},
 					},
 				}},

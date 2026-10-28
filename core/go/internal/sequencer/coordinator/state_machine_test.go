@@ -2945,7 +2945,7 @@ func TestCoordinator_WhenClosing_DelegatedTransactions_LowerPriority_ActiveCoord
 	assert.Equal(t, State_Closing, c.GetCurrentState())
 }
 
-func TestCoordinator_WhenClosing_DelegatedTransactions_LowerPriority_ActiveCoordinatorGone_TransitionsToActive(t *testing.T) {
+func TestCoordinator_WhenClosing_DelegatedTransactions_LowerPriority_ActiveCoordinatorGone_ProcessesAndTransitionsToActive(t *testing.T) {
 	ctx := t.Context()
 	c, mocks := NewCoordinatorBuilderForTesting(t, State_Closing).
 		NodeName("node3").
@@ -2953,17 +2953,46 @@ func TestCoordinator_WhenClosing_DelegatedTransactions_LowerPriority_ActiveCoord
 		CoordinatorPriorityList("node1", "node2", "node3").
 		HeartbeatIntervalsSinceLastReceive(6).
 		InactiveGracePeriod(5). // 6 > 5 → exceeded
+		WithMockTransportWriter().
 		Build()
 	mocks.EngineIntegration.EXPECT().GetBlockHeight(mock.Anything).Return(int64(0))
+	mocks.TransportWriter.EXPECT().SendDelegationResponse(mock.Anything, "originator-node", mock.MatchedBy(func(msg *engineProto.DelegationResponse) bool {
+		return msg.DelegationId == "del-4"
+	})).Return(nil).Once()
+	mocks.TransportWriter.EXPECT().SendHeartbeat(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &TransactionsDelegatedEvent{
 		FromNode:     "originator-node",
 		Originator:   "sender@originator-node",
 		DelegationID: "del-4",
 	}))
-	// GuardNot(IsHigherPriority) AND InactiveGraceExceeded → transitions to Active.
 	assert.Equal(t, State_Active, c.GetCurrentState())
 	assert.Equal(t, "node3", c.currentActiveCoordinator, "OnTransitionTo Active must set currentActiveCoordinator to self")
 	assert.NotEmpty(t, c.signingIdentity.value, "OnTransitionTo Active must call action_NewSigningIdentity")
+}
+
+func TestCoordinator_WhenClosing_DelegatedTransactions_HigherPriority_ActiveCoordinatorGone_ProcessesAndTransitionsToActive(t *testing.T) {
+	ctx := t.Context()
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Closing).
+		NodeName("node1").
+		CurrentActiveCoordinator("node2").
+		CoordinatorPriorityList("node1", "node2", "node3").
+		HeartbeatIntervalsSinceLastReceive(6).
+		InactiveGracePeriod(5). // 6 > 5 → exceeded
+		WithMockTransportWriter().
+		Build()
+	mocks.EngineIntegration.EXPECT().GetBlockHeight(mock.Anything).Return(int64(0))
+	mocks.TransportWriter.EXPECT().SendDelegationResponse(mock.Anything, "originator-node", mock.MatchedBy(func(msg *engineProto.DelegationResponse) bool {
+		return msg.DelegationId == "del-5"
+	})).Return(nil).Once()
+	mocks.TransportWriter.EXPECT().SendHeartbeat(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &TransactionsDelegatedEvent{
+		FromNode:     "originator-node",
+		Originator:   "sender@originator-node",
+		DelegationID: "del-5",
+	}))
+	// No handover election: there is no live coordinator to hand over.
+	assert.Equal(t, State_Active, c.GetCurrentState())
+	assert.Equal(t, "node1", c.currentActiveCoordinator)
 }
 
 func TestCoordinator_WhenClosing_TransactionsDelegated_BlockHeightToleranceExceeded_RejectsAndStaysClosing(t *testing.T) {
