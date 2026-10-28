@@ -167,9 +167,11 @@ func (c *coordinator) dispatchBatch(ctx context.Context, batch []queuedDispatch)
 		return
 	}
 
-	// The batch has committed atomically; hand off any chained child transactions in order.
+	// The batch has committed atomically; hand off any chained child transactions in order. The hand-off
+	// runs on the coordinator's context since we don't want it to fail if the dispatch loop has just been
+	// stopped (e.g. for key rotation)
 	for _, pd := range dispatchBatch.Dispatches() {
-		if err := c.handleChainedChildren(ctx, pd.Dispatch); err != nil {
+		if err := c.handleChainedChildren(c.ctx, pd.Dispatch); err != nil {
 			log.L(ctx).Errorf("error handling chained children after dispatch: %v", err)
 		}
 	}

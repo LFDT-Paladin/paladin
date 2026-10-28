@@ -468,7 +468,7 @@ func chainedDispatch() *syncpoints.PendingDispatch {
 // chained private child is handed off via SequencerManager.HandleNewTx.
 func TestDispatchBatch_HandsOffChainedChildren(t *testing.T) {
 	ctx := t.Context()
-	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Build()
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Context(ctx).Build()
 
 	mocks.SyncPoints.EXPECT().PersistDispatchBatch(mock.Anything, mock.Anything).Return(nil)
 	mocks.SequencerManager.EXPECT().HandleNewTx(mock.Anything, mock.Anything, mock.Anything).Return(nil)
@@ -495,7 +495,7 @@ func TestDispatchBatch_NoChainedChildren_SkipsHandoff(t *testing.T) {
 // commit; chained children are handed off only after the commit eventually succeeds.
 func TestDispatchBatch_PersistError_Retries(t *testing.T) {
 	ctx := t.Context()
-	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Build()
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Context(ctx).Build()
 
 	pd := chainedDispatch()
 	pd.StatesToWrite = []*components.StateWithLabels{{}}
@@ -525,11 +525,30 @@ func TestDispatchBatch_PersistError_ContextCancelled_SkipsChainedHandoff(t *test
 	mocks.SequencerManager.AssertNotCalled(t, "HandleNewTx")
 }
 
+// TestDispatchBatch_LoopStoppedDuringCommit_HandsOffChainedChildren verifies that when the dispatch loop is
+// stopped while the batch commit is in progress and the commit succeeds, the committed chained children are
+// still handed off.
+func TestDispatchBatch_LoopStoppedDuringCommit_HandsOffChainedChildren(t *testing.T) {
+	loopCtx, stopLoop := context.WithCancel(t.Context())
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Context(t.Context()).Build()
+
+	mocks.SyncPoints.EXPECT().PersistDispatchBatch(mock.Anything, mock.Anything).Run(func(ctx context.Context, batch *syncpoints.DispatchBatch) {
+		stopLoop()
+	}).Return(nil)
+	mocks.SequencerManager.EXPECT().HandleNewTx(mock.MatchedBy(func(ctx context.Context) bool {
+		return ctx.Err() == nil
+	}), mock.Anything, mock.Anything).Return(nil)
+	mocks.Persistence.Mock.ExpectBegin()
+	mocks.Persistence.Mock.ExpectCommit()
+
+	c.dispatchBatch(loopCtx, []queuedDispatch{newDispatchQueued(t, chainedDispatch())})
+}
+
 // TestDispatchBatch_ChainedChildError_LogsAndContinues verifies that a failure handing off a chained child
 // is logged and does not abort the loop (the batch has already committed atomically).
 func TestDispatchBatch_ChainedChildError_LogsAndContinues(t *testing.T) {
 	ctx := t.Context()
-	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Build()
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).Context(ctx).Build()
 
 	mocks.SyncPoints.EXPECT().PersistDispatchBatch(mock.Anything, mock.Anything).Return(nil)
 	mocks.SequencerManager.EXPECT().HandleNewTx(mock.Anything, mock.Anything, mock.Anything).Return(errors.New("handle new tx failed"))

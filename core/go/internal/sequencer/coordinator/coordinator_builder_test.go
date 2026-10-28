@@ -65,6 +65,7 @@ type CoordinatorBuilderForTesting struct {
 	useMockClock                             bool
 	grapher                                  grapher.Grapher
 	signingIdentityUsed                      *bool
+	ctx                                      context.Context
 	keyManagerResolveErr                     error
 }
 
@@ -323,6 +324,11 @@ func (b *CoordinatorBuilderForTesting) SigningIdentityUsed(used bool) *Coordinat
 	return b
 }
 
+func (b *CoordinatorBuilderForTesting) Context(ctx context.Context) *CoordinatorBuilderForTesting {
+	b.ctx = ctx
+	return b
+}
+
 func (b *CoordinatorBuilderForTesting) UseMockClock() *CoordinatorBuilderForTesting {
 	b.useMockClock = true
 	return b
@@ -461,6 +467,9 @@ func (b *CoordinatorBuilderForTesting) Build() (*coordinator, *CoordinatorDepend
 	}
 	if b.coordinatorPriorityList != nil {
 		coordinator.coordinatorPriorityList = b.coordinatorPriorityList
+	}
+	if b.ctx != nil {
+		coordinator.ctx = b.ctx
 	}
 	return coordinator, mocks
 }
