@@ -337,6 +337,24 @@ func (c *coordinator) setDispatchedInFlight(txID uuid.UUID, inFlight bool) {
 	c.metrics.SetInflightDispatchedTxns(len(c.inFlightTxns))
 }
 
+// setPooled is called synchronously by a coordinator transaction from within its state transition as
+// it enters or leaves State_Pooled, so the pool only ever holds transactions that are currently pooled.
+// Transactions only enter or leave State_Pooled on the coordinator event loop, so the pool needs no lock.
+// Pooling (or re-pooling) puts the transaction at the back of the queue for best-effort FIFO assembly,
+// so a transaction re-assembling after a revert follows any that have never been assembled. A
+// transaction that has already been cleaned up is not added back.
+func (c *coordinator) setPooled(txID uuid.UUID, pooled bool) {
+	txn := c.transactionsByID[txID]
+	if txn == nil {
+		return
+	}
+	if pooled {
+		c.addTransactionToBackOfPool(txn)
+	} else {
+		c.removeTransactionFromPool(txn)
+	}
+}
+
 func (c *coordinator) getTransactionsInStates(ctx context.Context, states []transaction.State) []transaction.CoordinatorTransaction {
 	//TODO this could be made more efficient by maintaining a separate index of transactions for each state but that is error prone so
 	// deferring until we have a comprehensive test suite to catch errors

@@ -70,6 +70,7 @@ type TransactionBuilderForTesting struct {
 	originatorNode                     string
 	queueEventForCoordinator           func(context.Context, common.Event)
 	setDispatchedInFlight              func(txID uuid.UUID, inFlight bool)
+	setPooled                          func(txID uuid.UUID, pooled bool)
 	domainSigningIdentity              string
 	coordinatorSigningIdentity         string
 	signerAddress                      *pldtypes.EthAddress
@@ -117,6 +118,7 @@ func NewTransactionBuilderForTesting(t *testing.T, state State) *TransactionBuil
 		originator:                "sender@node1",
 		originatorNode:            "node1",
 		setDispatchedInFlight:     func(uuid.UUID, bool) {},
+		setPooled:                 func(uuid.UUID, bool) {},
 		signerAddress:             nil,
 		latestSubmissionHash:      nil,
 		state:                     state,
@@ -279,6 +281,11 @@ func (b *TransactionBuilderForTesting) QueueEventForCoordinator(queueFn func(con
 
 func (b *TransactionBuilderForTesting) SetDispatchedInFlight(fn func(txID uuid.UUID, inFlight bool)) *TransactionBuilderForTesting {
 	b.setDispatchedInFlight = fn
+	return b
+}
+
+func (b *TransactionBuilderForTesting) SetPooled(fn func(txID uuid.UUID, pooled bool)) *TransactionBuilderForTesting {
+	b.setPooled = fn
 	return b
 }
 
@@ -676,6 +683,7 @@ func (b *TransactionBuilderForTesting) Build() (*coordinatorTransaction, *transa
 			mocks.EnqueuedDispatches = append(mocks.EnqueuedDispatches, pd)
 		},
 		b.setDispatchedInFlight,
+		b.setPooled,
 		coordinatorTransactionHandleEvent(b.coordinatorTransactions),
 		coordinatorTransactionStateLookup(b.coordinatorTransactions),
 		func(context.Context, ...string) {}, // notifyEndorserCandidates

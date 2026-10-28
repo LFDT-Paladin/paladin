@@ -30,6 +30,16 @@ func action_InitializeForNewAssembly(ctx context.Context, txn *coordinatorTransa
 	return txn.initializeForNewAssembly(ctx)
 }
 
+func action_AddToPool(_ context.Context, t *coordinatorTransaction, _ common.Event) error {
+	t.setPooled(t.pt.ID, true)
+	return nil
+}
+
+func action_RemoveFromPool(_ context.Context, t *coordinatorTransaction, _ common.Event) error {
+	t.setPooled(t.pt.ID, false)
+	return nil
+}
+
 // Initializes (or re-initializes) the transaction as it arrives in the pool
 func (t *coordinatorTransaction) initializeForNewAssembly(ctx context.Context) error {
 	// Reset anything that might have been updated during an initial attempt to assembly, endorse and dispatch this TX. This is a no-op if this is the first

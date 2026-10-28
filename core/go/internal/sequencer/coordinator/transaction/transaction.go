@@ -114,6 +114,7 @@ type coordinatorTransaction struct {
 	queueEventForCoordinator          func(ctx context.Context, event common.Event)
 	enqueueForDispatch                func(context.Context, CoordinatorTransaction, *syncpoints.PendingDispatch)
 	setDispatchedInFlight             func(txID uuid.UUID, inFlight bool) // called synchronously as the transaction enters/leaves State_Dispatched having dispatched a public transaction
+	setPooled                         func(txID uuid.UUID, pooled bool)   // called synchronously as the transaction enters/leaves State_Pooled
 	coordinatorTransactionHandleEvent func(context.Context, uuid.UUID, common.Event) error
 	getCoordinatorTransactionState    func(context.Context, uuid.UUID) (State, bool)
 	notifyEndorserCandidates          func(context.Context, ...string) // called once when endorsement requests are first sent; passes endorser node names to the coordinator for pool updates
@@ -131,6 +132,7 @@ func NewTransaction(ctx context.Context,
 	queueEventForCoordinator func(context.Context, common.Event),
 	enqueueForDispatch func(context.Context, CoordinatorTransaction, *syncpoints.PendingDispatch),
 	setDispatchedInFlight func(txID uuid.UUID, inFlight bool),
+	setPooled func(txID uuid.UUID, pooled bool),
 	coordinatorTransactionHandleEvent func(context.Context, uuid.UUID, common.Event) error,
 	getCoordinatorTransactionState func(context.Context, uuid.UUID) (State, bool),
 	notifyEndorserCandidates func(context.Context, ...string),
@@ -166,6 +168,7 @@ func NewTransaction(ctx context.Context,
 		queueEventForCoordinator,
 		enqueueForDispatch,
 		setDispatchedInFlight,
+		setPooled,
 		coordinatorTransactionHandleEvent,
 		getCoordinatorTransactionState,
 		notifyEndorserCandidates,
@@ -203,6 +206,7 @@ func newTransaction(
 	queueEventForCoordinator func(context.Context, common.Event),
 	enqueueForDispatch func(context.Context, CoordinatorTransaction, *syncpoints.PendingDispatch),
 	setDispatchedInFlight func(txID uuid.UUID, inFlight bool),
+	setPooled func(txID uuid.UUID, pooled bool),
 	coordinatorTransactionHandleEvent func(context.Context, uuid.UUID, common.Event) error,
 	getCoordinatorTransactionState func(context.Context, uuid.UUID) (State, bool),
 	notifyEndorserCandidates func(context.Context, ...string),
@@ -238,6 +242,7 @@ func newTransaction(
 		queueEventForCoordinator:          queueEventForCoordinator,
 		enqueueForDispatch:                enqueueForDispatch,
 		setDispatchedInFlight:             setDispatchedInFlight,
+		setPooled:                         setPooled,
 		coordinatorTransactionHandleEvent: coordinatorTransactionHandleEvent,
 		getCoordinatorTransactionState:    getCoordinatorTransactionState,
 		notifyEndorserCandidates:          notifyEndorserCandidates,

@@ -266,6 +266,7 @@ func TestNewTransaction_Success_ReturnsTransaction(t *testing.T) {
 		func(ctx context.Context, event common.Event) {},
 		func(context.Context, CoordinatorTransaction, *syncpoints.PendingDispatch) {},
 		func(uuid.UUID, bool) {},
+		func(uuid.UUID, bool) {},
 		nil,
 		func(ctx context.Context, id uuid.UUID) (State, bool) { return State(0), false },
 		func(context.Context, ...string) {}, // notifyEndorserCandidates
@@ -321,6 +322,7 @@ func TestNewTransaction_PublicAPI_ReturnsTransaction(t *testing.T) {
 		clock,
 		func(ctx context.Context, event common.Event) {},
 		func(context.Context, CoordinatorTransaction, *syncpoints.PendingDispatch) {},
+		func(uuid.UUID, bool) {},
 		func(uuid.UUID, bool) {},
 		nil,
 		func(ctx context.Context, id uuid.UUID) (State, bool) { return State(0), false },
@@ -486,6 +488,7 @@ func TestNewTransaction_ChainedDependsOn_InvalidUUIDIsSkipped(t *testing.T) {
 		clock,
 		func(ctx context.Context, event common.Event) {},
 		func(context.Context, CoordinatorTransaction, *syncpoints.PendingDispatch) {},
+		nil,
 		nil,
 		func(context.Context, uuid.UUID, common.Event) error { return nil },
 		func(ctx context.Context, id uuid.UUID) (State, bool) { return State(0), false },

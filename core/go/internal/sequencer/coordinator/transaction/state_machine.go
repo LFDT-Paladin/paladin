@@ -221,6 +221,10 @@ var stateDefinitionsMap = StateDefinitions{
 	State_Pooled: {
 		OnTransitionTo: []ActionRule{
 			{Action: action_InitializeForNewAssembly},
+			{Action: action_AddToPool},
+		},
+		OnTransitionFrom: []ActionRule{
+			{Action: action_RemoveFromPool},
 		},
 		Events: map[EventType]EventHandlers{
 			Event_Selected: {

@@ -53,6 +53,21 @@ func newDispatchedTxMock(t *testing.T) (*coordinatortransactionmocks.Coordinator
 	return tx, txID
 }
 
+// newSelectableTxMock creates a mock coordinator transaction in Pooled state that moves to Assembling
+// when it is selected, which it expects exactly once.
+func newSelectableTxMock(t *testing.T) (*coordinatortransactionmocks.CoordinatorTransaction, uuid.UUID) {
+	t.Helper()
+	tx := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txID := uuid.New()
+	state := transaction.State_Pooled
+	tx.EXPECT().GetID().Return(txID).Maybe()
+	tx.EXPECT().GetCurrentState().RunAndReturn(func() transaction.State { return state }).Maybe()
+	tx.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.SelectedEvent")).
+		Run(func(context.Context, common.Event) { state = transaction.State_Assembling }).
+		Return(nil).Once()
+	return tx, txID
+}
+
 func Test_queueEventInternal_QueuesPriorityEvent(t *testing.T) {
 	builder := NewCoordinatorBuilderForTesting(t, State_Idle)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -819,25 +834,6 @@ func TestCoordinator_WhenElect_TransactionStateTransition_ToFinal_CleansUpAndSta
 	assert.Empty(t, c.transactionsByID, "action_CleanUpTransaction must remove the finalised transaction")
 }
 
-func TestCoordinator_WhenElect_TransactionStateTransition_ToPooled_AddsToPool(t *testing.T) {
-	ctx := t.Context()
-	tx := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-	txID := uuid.New()
-	tx.EXPECT().GetID().Return(txID).Maybe()
-	tx.EXPECT().GetCurrentState().Return(transaction.State_Pooled).Maybe()
-	c, _ := NewCoordinatorBuilderForTesting(t, State_Elect).
-		NodeName("node1").
-		CurrentActiveCoordinator("node2").
-		Transactions(tx).
-		Build()
-	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.TransactionStateTransitionEvent[transaction.State]{
-		TransactionID: txID,
-		ToState:       transaction.State_Pooled,
-	}))
-	assert.Equal(t, State_Elect, c.GetCurrentState())
-	assert.Contains(t, c.pooledTransactions, tx, "action_PoolTransaction must add the transaction to the pool")
-}
-
 func TestCoordinator_WhenElect_EndorsementRequestReceived_HigherPriority_NoInflight_TransitionsToObserving(t *testing.T) {
 	ctx := t.Context()
 	c, mocks := NewCoordinatorBuilderForTesting(t, State_Elect).
@@ -1301,25 +1297,6 @@ func TestCoordinator_WhenPrepared_TransactionStateTransition_ToFinal_CleansUpAnd
 	assert.Empty(t, c.transactionsByID, "action_CleanUpTransaction must remove the finalised transaction")
 }
 
-func TestCoordinator_WhenPrepared_TransactionStateTransition_ToPooled_AddsToPool(t *testing.T) {
-	ctx := t.Context()
-	tx := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-	txID := uuid.New()
-	tx.EXPECT().GetID().Return(txID).Maybe()
-	tx.EXPECT().GetCurrentState().Return(transaction.State_Pooled).Maybe()
-	c, _ := NewCoordinatorBuilderForTesting(t, State_Prepared).
-		NodeName("node1").
-		CurrentActiveCoordinator("node2").
-		Transactions(tx).
-		Build()
-	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.TransactionStateTransitionEvent[transaction.State]{
-		TransactionID: txID,
-		ToState:       transaction.State_Pooled,
-	}))
-	assert.Equal(t, State_Prepared, c.GetCurrentState())
-	assert.Contains(t, c.pooledTransactions, tx, "action_PoolTransaction must add the transaction to the pool")
-}
-
 func TestCoordinator_WhenPreparedTransitionsToActive_RefreshesSigningIdentityAndSelectsPooledTransactions(t *testing.T) {
 	ctx := t.Context()
 	pooledTx := coordinatortransactionmocks.NewCoordinatorTransaction(t)
@@ -1703,34 +1680,31 @@ func TestCoordinator_WhenActive_TransactionStateTransition_DispatchedToPooled_Wi
 	assert.Equal(t, State_Active, c.GetCurrentState())
 }
 
-func TestCoordinator_WhenActive_TransactionStateTransition_ToPooled_PoolsAndSelectsTransaction(t *testing.T) {
+func TestCoordinator_WhenActive_TransactionStateTransition_ToPooled_SelectsPooledTransaction(t *testing.T) {
 	ctx := t.Context()
-	txReverting := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-	txID := uuid.New()
-	txReverting.EXPECT().GetID().Return(txID).Maybe()
-	txReverting.EXPECT().GetCurrentState().Return(transaction.State_Dispatched).Maybe()
-	txReverting.EXPECT().GetSnapshot(mock.Anything).Return(nil, &engineProto.SnapshotDispatchedTransaction{Id: txID.String()}, nil, nil).Maybe()
-	// action_SelectTransaction will call HandleEvent(SelectedEvent) after pooling.
-	txReverting.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.SelectedEvent")).Return(nil).Once()
+	// The transaction pooled itself as it transitioned; the coordinator only reacts to the event by selecting.
+	txPooled, txPooledID := newSelectableTxMock(t)
 	c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
 		NodeName("node1").
 		CurrentActiveCoordinator("node1").
-		Transactions(txReverting).
+		Transactions(txPooled).
+		PooledTransactions(txPooled).
 		Build()
-	require.Equal(t, 0, len(c.pooledTransactions))
 	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.TransactionStateTransitionEvent[transaction.State]{
-		TransactionID: txID,
+		TransactionID: txPooledID,
 		ToState:       transaction.State_Pooled,
 	}))
-	// action_PoolTransaction added it to pool; the trailing select handler immediately selected it.
 	assert.Equal(t, State_Active, c.GetCurrentState())
+	assert.True(t, c.assemblyInFlight)
+	assert.Equal(t, txPooledID, c.assemblingTxID)
+	assert.Empty(t, c.pooledTransactions)
 }
 
 func TestCoordinator_WhenActive_TransactionStateTransition_AssemblingToPooled_RepoolSelectsExactlyOnce(t *testing.T) {
 	ctx := t.Context()
 
-	// The transaction currently occupying the single assembly slot, being repooled (Assembling -> Pooled).
-	// It is pushed to the BACK of the pool, so it must NOT be the one re-selected — hence no SelectedEvent
+	// The transaction that was occupying the single assembly slot has repooled (Assembling -> Pooled),
+	// putting itself at the BACK of the pool, so it must NOT be the one re-selected — hence no SelectedEvent
 	// expectation. If the repool caused a double-select it would be popped and this test would fail.
 	txRepool := coordinatortransactionmocks.NewCoordinatorTransaction(t)
 	txRepoolID := uuid.New()
@@ -1738,17 +1712,13 @@ func TestCoordinator_WhenActive_TransactionStateTransition_AssemblingToPooled_Re
 	txRepool.EXPECT().GetCurrentState().Return(transaction.State_Pooled).Maybe()
 
 	// A transaction already waiting at the front of the pool; this is the one that must be selected — once.
-	txPooled := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-	txPooledID := uuid.New()
-	txPooled.EXPECT().GetID().Return(txPooledID).Maybe()
-	txPooled.EXPECT().GetCurrentState().Return(transaction.State_Pooled).Maybe()
-	txPooled.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.SelectedEvent")).Return(nil).Once()
+	txPooled, txPooledID := newSelectableTxMock(t)
 
 	c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
 		NodeName("node1").
 		CurrentActiveCoordinator("node1").
-		Transactions(txRepool).
-		PooledTransactions(txPooled).
+		Transactions(txRepool, txPooled).
+		PooledTransactions(txPooled, txRepool).
 		AssemblingTransaction(txRepoolID).
 		Build()
 	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.TransactionStateTransitionEvent[transaction.State]{
@@ -1761,8 +1731,37 @@ func TestCoordinator_WhenActive_TransactionStateTransition_AssemblingToPooled_Re
 	assert.Equal(t, State_Active, c.GetCurrentState())
 	assert.True(t, c.assemblyInFlight, "slot must be re-occupied by the single selection")
 	assert.Equal(t, txPooledID, c.assemblingTxID, "the front-of-queue pooled tx must be the one selected")
-	require.Len(t, c.pooledTransactions, 1, "repooled tx must remain waiting at the back of the pool")
-	assert.Equal(t, txRepoolID, c.pooledTransactions[0].GetID())
+	assert.Equal(t, []transaction.CoordinatorTransaction{txRepool}, c.pooledTransactions, "repooled tx must remain waiting at the back of the pool")
+}
+
+func TestCoordinator_WhenActive_StalePooledEventForRevertedTransaction_SelectsNextPooledTransaction(t *testing.T) {
+	ctx := t.Context()
+
+	// Pooled and then reverted within one cascade, so it left the pool before the coordinator processes
+	// its queued transition to Pooled. It must never be selected.
+	txReverted := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txRevertedID := uuid.New()
+	txReverted.EXPECT().GetID().Return(txRevertedID).Maybe()
+	txReverted.EXPECT().GetCurrentState().Return(transaction.State_Reverted).Maybe()
+
+	txNext, txNextID := newSelectableTxMock(t)
+
+	c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
+		NodeName("node1").
+		CurrentActiveCoordinator("node1").
+		Transactions(txReverted, txNext).
+		PooledTransactions(txNext).
+		Build()
+
+	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.TransactionStateTransitionEvent[transaction.State]{
+		TransactionID: txRevertedID,
+		FromState:     transaction.State_Endorsement_Gathering,
+		ToState:       transaction.State_Pooled,
+	}))
+
+	assert.True(t, c.assemblyInFlight)
+	assert.Equal(t, txNextID, c.assemblingTxID)
+	assert.Empty(t, c.pooledTransactions)
 }
 
 func TestCoordinator_WhenActive_TransactionStateTransition_ToFinal_CleansUpAndStaysActive(t *testing.T) {
@@ -2168,18 +2167,14 @@ func TestCoordinator_WhenActiveFLush_TransactionStateTransition_SelectsBeforeTra
 
 	// Pooled work waiting with the slot free. The trailing select handler is positioned BEFORE the
 	// transition handler precisely because MatchAll stops at the first transition; this test locks that in.
-	txPooled := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-	txPooledID := uuid.New()
-	txPooled.EXPECT().GetID().Return(txPooledID).Maybe()
-	txPooled.EXPECT().GetCurrentState().Return(transaction.State_Pooled).Maybe()
+	txPooled, txPooledID := newSelectableTxMock(t)
 	// The transition to Active snapshots the coordinator state, which reads the selected tx.
 	txPooled.EXPECT().GetSnapshot(mock.Anything).Return(&engineProto.SnapshotPooledTransaction{Id: txPooledID.String()}, nil, nil, nil).Maybe()
-	txPooled.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.SelectedEvent")).Return(nil).Once()
 
 	c, _ := NewCoordinatorBuilderForTesting(t, State_Active_Flush).
 		NodeName("node1").
 		CurrentActiveCoordinator("node1").
-		Transactions(txDispatched).
+		Transactions(txDispatched, txPooled).
 		PooledTransactions(txPooled).
 		Build()
 	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.TransactionStateTransitionEvent[transaction.State]{

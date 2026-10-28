@@ -290,6 +290,7 @@ func (c *coordinator) newCoordinatorTransaction(ctx context.Context, originator 
 		c.queueEventInternal,
 		c.enqueueForDispatch,
 		c.setDispatchedInFlight,
+		c.setPooled,
 		c.coordinatorTransactionHandleEvent,
 		c.getCoordinatorTransactionState,
 		func(ctx context.Context, nodes ...string) { c.updateEndorserCandidates(ctx, nodes...) },
@@ -490,7 +491,7 @@ func (c *coordinator) addTransactionToBackOfPool(txn transaction.CoordinatorTran
 	// Check if transaction is already in the pool
 	// This makes the function safe to call multiple times, albeit not strictly idempotently
 	for _, pooledTxn := range c.pooledTransactions {
-		if pooledTxn.GetID() == txn.GetID() {
+		if pooledTxn == txn {
 			return
 		}
 	}
@@ -509,9 +510,9 @@ func (c *coordinator) popNextPooledTransaction() transaction.CoordinatorTransact
 	return nextPooledTx
 }
 
-func (c *coordinator) removeTransactionFromPool(id uuid.UUID) {
-	for i, txn := range c.pooledTransactions {
-		if txn.GetID() == id {
+func (c *coordinator) removeTransactionFromPool(txn transaction.CoordinatorTransaction) {
+	for i, pooledTxn := range c.pooledTransactions {
+		if pooledTxn == txn {
 			c.pooledTransactions[i] = nil
 			c.pooledTransactions = append(c.pooledTransactions[:i], c.pooledTransactions[i+1:]...)
 			c.metrics.SetPooledTxns(len(c.pooledTransactions))
@@ -542,19 +543,6 @@ func validator_TransactionStateTransitionTo(states ...transaction.State) statema
 		}
 		return false, nil
 	}
-}
-
-func action_PoolTransaction(ctx context.Context, c *coordinator, event common.Event) error {
-	e := event.(*common.TransactionStateTransitionEvent[transaction.State])
-	// For pooled transactions, when we are pooling (or re-pooling) we push the transaction
-	// to the back of the queue to give best-effort FIFO assembly as transactions arrive at the
-	// node. If a transaction needs re-assembly after a revert, it will be processed after
-	// a new transaction that hasn't ever been assembled.
-	txn := c.transactionsByID[e.TransactionID]
-	if txn != nil {
-		c.addTransactionToBackOfPool(txn)
-	}
-	return nil
 }
 
 func action_CleanUpTransactionsNotYetDispatched(ctx context.Context, c *coordinator, _ common.Event) error {
@@ -596,7 +584,7 @@ func (c *coordinator) cleanUpTransaction(ctx context.Context, txID uuid.UUID) {
 	if txn != nil {
 		delete(c.transactionsByID, txID)
 		// this is a no-op if the transaction is not in the pool
-		c.removeTransactionFromPool(txID)
+		c.removeTransactionFromPool(txn)
 		c.metrics.DecCoordinatingTransactions()
 		c.grapher.ForgetTransactionAndLocks(ctx, txID)
 		c.dependencyTracker.Delete(ctx, txID)
