@@ -93,6 +93,23 @@ func TestDispatchLoop_StopWhileWaitingForInFlightSlot(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 }
 
+// TestAwaitDispatchAheadCapacity_ContextAlreadyCancelled verifies that waiting for a dispatch-ahead slot returns
+// rather than blocking when the context was cancelled before the wait began, as the broadcast that accompanied
+// the cancellation has already been missed.
+func TestAwaitDispatchAheadCapacity_ContextAlreadyCancelled(t *testing.T) {
+	builder := NewCoordinatorBuilderForTesting(t, State_Active)
+	config := builder.GetSequencerConfig()
+	config.MaxDispatchAhead = confutil.P(1)
+	builder.OverrideSequencerConfig(config)
+	c, _ := builder.Build()
+	c.setDispatchedInFlight(uuid.New(), true)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	assert.Equal(t, 0, c.awaitDispatchAheadCapacity(ctx))
+}
+
 // TestDispatchLoop_StopAtSelect covers the path where the dispatch loop is in the top-level
 // select and exits when the context is cancelled.
 func TestDispatchLoop_StopAtSelect(t *testing.T) {

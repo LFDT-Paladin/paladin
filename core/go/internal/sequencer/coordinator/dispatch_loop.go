@@ -78,6 +78,11 @@ func (c *coordinator) awaitDispatchAheadCapacity(ctx context.Context) int {
 	defer c.inFlightMutex.L.Unlock()
 	waitStart := c.clock.Now()
 	for len(c.inFlightTxns) >= c.maxDispatchAhead {
+		if ctx.Err() != nil {
+			// The context is already cancelled and no further signal that would
+			// wake us from the wait will be sent, so we need to return immediately
+			return 0
+		}
 		c.inFlightMutex.Wait()
 		select {
 		case <-ctx.Done():
@@ -248,6 +253,14 @@ func (c *coordinator) startDispatchLoop() {
 		return // coordinator not yet started, or loop already running
 	}
 	loopCtx, cancel := context.WithCancel(c.ctx)
+	// When the cancel signal to stop the loop comes, the loop may be waiting on inFlightMutex.
+	// Registering a broadcast to fire immediately after cancellation ensures the loop is always woken
+	// to process the stop.
+	context.AfterFunc(loopCtx, func() {
+		c.inFlightMutex.L.Lock()
+		c.inFlightMutex.Broadcast()
+		c.inFlightMutex.L.Unlock()
+	})
 	done := make(chan struct{})
 	c.dispatchLoopCancel = cancel
 	c.dispatchLoopDone = done
@@ -263,12 +276,6 @@ func (c *coordinator) stopDispatchLoop() {
 	}
 	c.dispatchLoopCancel()
 	c.dispatchLoopCancel = nil
-
-	// Wake the loop if it is blocked in a cond.Wait on inFlightMutex,
-	// since context cancellation alone does not unblock that.
-	c.inFlightMutex.L.Lock()
-	c.inFlightMutex.Broadcast()
-	c.inFlightMutex.L.Unlock()
 
 	<-c.dispatchLoopDone
 	c.dispatchLoopDone = nil

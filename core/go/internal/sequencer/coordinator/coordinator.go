@@ -254,14 +254,6 @@ func (c *coordinator) Start(ctx context.Context) {
 
 	c.started = true
 
-	context.AfterFunc(ctx, func() {
-		// the dispatch loop may be waiting on this mutex when the context is cancelled - this wakes
-		// it up so it may exit
-		c.inFlightMutex.L.Lock()
-		c.inFlightMutex.Broadcast()
-		c.inFlightMutex.L.Unlock()
-	})
-
 	// Start the state machine event loop
 	go c.stateMachineEventLoop.Start(coordCtx)
 
