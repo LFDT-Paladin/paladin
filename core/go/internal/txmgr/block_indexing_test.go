@@ -157,6 +157,7 @@ func TestPublicConfirmMatch(t *testing.T) {
 
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(12345))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery("SELECT.*chained_dispatches").WillReturnRows(sqlmock.NewRows([]string{}))
 			// Pre-commit: notifyDependentTransactions queries transaction_deps (one call per receipt; no dependents)
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnRows(sqlmock.NewRows([]string{}))

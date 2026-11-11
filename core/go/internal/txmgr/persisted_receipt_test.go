@@ -101,6 +101,7 @@ func TestFinalizeTransactionsFailedWithRevertDataWithMessage(t *testing.T) {
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery("SELECT.*chained_dispatches").WillReturnRows(sqlmock.NewRows([]string{}))
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnRows(sqlmock.NewRows([]string{}))
 			mc.db.ExpectCommit()
@@ -153,6 +154,7 @@ func TestFinalizeTransactionsRedactFailureOverSuccessInBatch(t *testing.T) {
 			}).AddRow(txID, false))
 			mc.db.ExpectExec("DELETE.*transaction_receipts").WillReturnResult(driver.ResultNoRows)
 			mc.db.ExpectQuery("INSERT.*transaction_receipts").WillReturnRows(sqlmock.NewRows([]string{}))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery("SELECT.*chained_dispatches").WillReturnRows(sqlmock.NewRows([]string{}))
 			// Mock the transaction_deps query used by dependency notification pre-commit (no dependents)
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnRows(sqlmock.NewRows([]string{}))
@@ -186,6 +188,7 @@ func TestFinalizeTransactionsDoNotOverrideSuccessWithFailure(t *testing.T) {
 			mc.db.ExpectQuery("SELECT.*transaction_receipts").WillReturnRows(sqlmock.NewRows([]string{
 				"transaction", "success",
 			}).AddRow(txID, true /* do not override */))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery("SELECT.*chained_dispatches").WillReturnRows(sqlmock.NewRows([]string{}))
 			// Mock the transaction_deps query used by dependency notification pre-commit (no dependents)
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnRows(sqlmock.NewRows([]string{}))
@@ -212,6 +215,7 @@ func TestFinalizeTransactionsRedactFailureOverSuccessPersistedDoesNotSkip(t *tes
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts").WillReturnRows(sqlmock.NewRows([]string{"transaction"}).AddRow(txID1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery("SELECT.*chained_dispatches").WillReturnRows(sqlmock.NewRows([]string{}))
 			// Mock the transaction_deps query used by dependency notification pre-commit (no dependents)
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnRows(sqlmock.NewRows([]string{}))
@@ -299,7 +303,34 @@ func TestFinalizeTransactionsChainedLookupFail(t *testing.T) {
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts").WillReturnRows(sqlmock.NewRows([]string{"transaction"}).AddRow(txID))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery("SELECT.*chained_dispatches").WillReturnError(fmt.Errorf("pop"))
+		})
+	defer done()
+
+	err := txm.p.Transaction(ctx, func(ctx context.Context, dbTX persistence.DBTX) error {
+		return txm.FinalizeTransactions(ctx, dbTX, []*components.ReceiptInput{
+			{
+				TransactionID:  txID,
+				Domain:         "domain1",
+				ReceiptType:    components.RT_FailedWithMessage,
+				FailureMessage: "something went wrong",
+			},
+		})
+	})
+	assert.Regexp(t, "pop", err)
+
+}
+
+func TestFinalizeTransactionsCompletedUpdateFail(t *testing.T) {
+
+	txID := uuid.New()
+	ctx, txm, done := newTestTransactionManager(t, false,
+		mockEmptyReceiptListeners,
+		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
+			mc.db.ExpectBegin()
+			mc.db.ExpectQuery("INSERT.*transaction_receipts").WillReturnRows(sqlmock.NewRows([]string{"transaction"}).AddRow(txID))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnError(fmt.Errorf("pop"))
 		})
 	defer done()
 
@@ -1016,6 +1047,7 @@ func TestFinalizeTransactionsChainedReceiptPropagationSuccess(t *testing.T) {
 			mc.db.ExpectBegin()
 			// Mock the receipt insert (with RETURNING clause, so it's a Query)
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			// Mock the chaining records query - return a matching chaining record
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches.*WHERE.*chained_transaction.*(IN|ANY)`).
 				WithArgs(sqlmock.AnyArg()).
@@ -1054,6 +1086,7 @@ func TestFinalizeTransactionsChainedReceiptPropagationNoMatch(t *testing.T) {
 			mc.db.ExpectBegin()
 			// Mock the receipt insert (with RETURNING clause, so it's a Query)
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			// Mock the chaining records query - return a chaining record that doesn't match any receipt
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches.*WHERE.*chained_transaction.*(IN|ANY)`).
 				WithArgs(sqlmock.AnyArg()).
@@ -1087,6 +1120,7 @@ func TestFinalizeTransactionsChainedReceiptPropagationQueryError(t *testing.T) {
 			mc.db.ExpectBegin()
 			// Mock the receipt insert (with RETURNING clause, so it's a Query)
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			// Mock the chaining records query to return an error
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches.*WHERE.*chained_transaction.*(IN|ANY)`).
 				WithArgs(sqlmock.AnyArg()).
@@ -1117,6 +1151,7 @@ func TestFinalizeTransactionsChainedReceiptPropagationNoChainingRecords(t *testi
 			mc.db.ExpectBegin()
 			// Mock the receipt insert (with RETURNING clause, so it's a Query)
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			// Mock the chaining records query - return no records
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches.*WHERE.*chained_transaction.*(IN|ANY)`).
 				WithArgs(sqlmock.AnyArg()).
@@ -1152,6 +1187,7 @@ func TestFinalizeTransactionsChainedOnChainRevertNotifiesCoordinator(t *testing.
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches.*WHERE.*chained_transaction.*(IN|ANY)`).
 				WithArgs(sqlmock.AnyArg()).
 				WillReturnRows(sqlmock.NewRows([]string{"chained_transaction", "transaction", "sender", "domain", "contract_address"}).
@@ -1197,6 +1233,7 @@ func TestFinalizeTransactionsChainedOffChainRevertNotifiesCoordinator(t *testing
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches.*WHERE.*chained_transaction.*(IN|ANY)`).
 				WithArgs(sqlmock.AnyArg()).
 				WillReturnRows(sqlmock.NewRows([]string{"chained_transaction", "transaction", "sender", "domain", "contract_address"}).
@@ -1234,6 +1271,7 @@ func TestFinalizeTransactionsChainedReceiptInvalidContractAddress(t *testing.T) 
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			// Return a chaining record with an invalid (non-parseable) contract address
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches.*WHERE.*chained_transaction.*(IN|ANY)`).
 				WithArgs(sqlmock.AnyArg()).
