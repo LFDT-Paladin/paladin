@@ -260,8 +260,8 @@ var stateDefinitionsMap = StateDefinitions{
 				Handlers: []EventHandler{{
 					Actions: []ActionRule{
 						{Action: action_UpdateOriginatorActivity},
-						{Action: action_PropagateHeartbeatIntervalToTransactions},
 						{Action: action_SendHeartbeat},
+						{Action: action_PropagateHeartbeatIntervalToTransactions},
 					},
 				}},
 			},
@@ -430,8 +430,8 @@ var stateDefinitionsMap = StateDefinitions{
 					Actions: []ActionRule{
 						{Action: action_UpdateOriginatorActivity},
 						{Action: action_IncrementHeartbeatIntervalCounts},
-						{Action: action_PropagateHeartbeatIntervalToTransactions},
 						{Action: action_SendHeartbeat},
+						{Action: action_PropagateHeartbeatIntervalToTransactions},
 					},
 					Transitions: []Transition{{
 						To: State_Active,
@@ -614,8 +614,8 @@ var stateDefinitionsMap = StateDefinitions{
 				Handlers: []EventHandler{{
 					Actions: []ActionRule{
 						{Action: action_UpdateOriginatorActivity},
-						{Action: action_PropagateHeartbeatIntervalToTransactions},
 						{Action: action_SendHeartbeat},
+						{Action: action_PropagateHeartbeatIntervalToTransactions},
 					},
 					Transitions: []Transition{{
 						To: State_Idle,
@@ -818,8 +818,8 @@ var stateDefinitionsMap = StateDefinitions{
 				Handlers: []EventHandler{{
 					Actions: []ActionRule{
 						{Action: action_UpdateOriginatorActivity},
-						{Action: action_PropagateHeartbeatIntervalToTransactions},
 						{Action: action_SendHeartbeat},
+						{Action: action_PropagateHeartbeatIntervalToTransactions},
 					},
 				}},
 			},

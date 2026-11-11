@@ -1504,6 +1504,42 @@ func TestCoordinator_WhenActive_HeartbeatInterval_WithInflight_SendsHeartbeatAnd
 	assert.True(t, mocks.SentMessageRecorder.HasSentHeartbeat(), "action_SendHeartbeat must fire in Active HeartbeatInterval")
 }
 
+func TestCoordinator_WhenActive_HeartbeatInterval_ReportsConfirmedTransactionReleasedOnThatTick(t *testing.T) {
+	ctx := t.Context()
+	tx := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txID := uuid.New()
+	state := transaction.State_Confirmed
+	tx.EXPECT().GetID().Return(txID).Maybe()
+	tx.EXPECT().GetOriginatorNode().Return("node2").Maybe()
+	tx.EXPECT().GetCurrentState().RunAndReturn(func() transaction.State { return state }).Maybe()
+	tx.EXPECT().GetSnapshot(mock.Anything).RunAndReturn(func(context.Context) (*engineProto.SnapshotPooledTransaction, *engineProto.SnapshotDispatchedTransaction, *engineProto.SnapshotConfirmedTransaction, *engineProto.SnapshotRevertedTransaction) {
+		if state == transaction.State_Confirmed {
+			return nil, nil, &engineProto.SnapshotConfirmedTransaction{Id: txID.String()}, nil
+		}
+		return nil, nil, nil, nil
+	}).Maybe()
+	// This tick ends the transaction's finalizing grace period
+	tx.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*common.HeartbeatIntervalEvent")).
+		Run(func(context.Context, common.Event) { state = transaction.State_Final }).
+		Return(nil).Once()
+
+	c, mocks := NewCoordinatorBuilderForTesting(t, State_Active).
+		NodeName("node1").
+		CurrentActiveCoordinator("node1").
+		EndorserCandidates("node2").
+		CoordinatorSelectionMode(prototk.ContractConfig_COORDINATOR_ENDORSER).
+		Transactions(tx).
+		WithMockTransportWriter().
+		Build()
+	mocks.TransportWriter.EXPECT().SendHeartbeat(mock.Anything, "node2", mock.MatchedBy(func(msg *engineProto.CoordinatorHeartbeatNotification) bool {
+		confirmed := msg.GetCoordinatorSnapshot().GetConfirmedTransactions()
+		return len(confirmed) == 1 && confirmed[0].Id == txID.String()
+	})).Return(nil).Once()
+
+	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.HeartbeatIntervalEvent{}))
+	assert.Equal(t, transaction.State_Final, state)
+}
+
 func TestCoordinator_WhenActive_HigherPriorityHeartbeat_WithUnconfirmedDispatchedTx_CleansUpPooledAndTransitionsToClosingFlush(t *testing.T) {
 	ctx := t.Context()
 	pooledTx := coordinatortransactionmocks.NewCoordinatorTransaction(t)
