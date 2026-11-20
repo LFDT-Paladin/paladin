@@ -160,7 +160,9 @@ func (h *lockHandler) Assemble(ctx context.Context, tx *types.ParsedTransaction,
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorPrepTxOutputs, err)
 	}
-	clearNullifierSpecs(lockedOutputStates)
+	// Keep the nullifier specs on the locked outputs (unlike the V1 createLock). On a V0 pool, transferLocked spends a
+	// locked coin with its nullifier (e.g. anon_nullifier_transferLocked), finds it with a nullifier-backed query, and the
+	// spend event reports that nullifier, so each locked output needs one registered here.
 	outputStates = append(outputStates, lockedOutputStates...)
 
 	contractAddress, err := pldtypes.ParseEthAddress(req.Transaction.ContractInfo.ContractAddress)

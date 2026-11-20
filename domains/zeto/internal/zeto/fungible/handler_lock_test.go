@@ -17,6 +17,7 @@ package fungible
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"testing"
@@ -29,6 +30,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/domain"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -207,6 +209,59 @@ func TestLockAssemble(t *testing.T) {
 	res, err = h.Assemble(ctx, tx, req)
 	assert.NoError(t, err)
 	assert.NotNil(t, res)
+}
+
+// A V0 locked output of a nullifier token is spent by transferLocked with its nullifier, so lock must keep the
+// NullifierSpecs on it (createLock, the V1 equivalent, clears them because V1 spends locked coins by commitment).
+func TestLockAssembleNullifierTokenKeepsLockedNullifiers(t *testing.T) {
+	coin := "{\"salt\":\"0x042fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec\",\"owner\":\"0x19d2ee6b9770a4f8d7c3b7906bc7595684509166fa42d718d1d880b62bcb7922\",\"amount\":\"0x0f\"}"
+	h := lockHandler{
+		baseHandler: baseHandler{
+			name:         "test1",
+			stateSchemas: &common.StateSchemas{CoinSchema: &prototk.StateSchema{Id: "coin"}},
+		},
+		callbacks: &domain.MockDomainCallbacks{
+			MockFindAvailableStates: func(ctx context.Context, req *prototk.FindAvailableStatesRequest) (*prototk.FindAvailableStatesResponse, error) {
+				return &prototk.FindAvailableStatesResponse{States: []*prototk.StoredState{{Id: "0x01", DataJson: coin}}}, nil
+			},
+		},
+	}
+	tx := &types.ParsedTransaction{
+		Params: &types.LockParams{Amount: pldtypes.Uint64ToUint256(10), Delegate: pldtypes.RandAddress()},
+		DomainConfig: &types.DomainInstanceConfig{
+			TokenName: "Zeto_AnonNullifier",
+			Circuits:  &zetosignerapi.Circuits{"transfer": &zetosignerapi.Circuit{Name: "circuit-transfer"}},
+		},
+		Transaction: &prototk.TransactionSpecification{From: "Alice"},
+	}
+	req := &prototk.AssembleTransactionRequest{
+		Transaction: &prototk.TransactionSpecification{
+			ContractInfo: &prototk.ContractInfo{ContractAddress: "0x1234567890123456789012345678901234567890"},
+		},
+		ResolvedVerifiers: []*prototk.ResolvedVerifier{{
+			Lookup:       "Alice",
+			Verifier:     "0x19d2ee6b9770a4f8d7c3b7906bc7595684509166fa42d718d1d880b62bcb7922",
+			Algorithm:    h.getAlgoZetoSnarkBJJ(),
+			VerifierType: zetosignerapi.IDEN3_PUBKEY_BABYJUBJUB_COMPRESSED_0X,
+		}},
+	}
+
+	res, err := h.Assemble(context.Background(), tx, req)
+	require.NoError(t, err)
+	require.Equal(t, prototk.AssembleTransactionResponse_OK, res.AssemblyResult)
+
+	var lockedOutputs int
+	for _, st := range res.AssembledTransaction.OutputStates {
+		var c types.ZetoCoin
+		require.NoError(t, json.Unmarshal([]byte(st.StateDataJson), &c))
+		// every output, locked or remainder, carries the owner's nullifier spec
+		require.Len(t, st.NullifierSpecs, 1, "output %s (locked=%t)", *st.Id, c.Locked)
+		assert.Equal(t, "Alice", st.NullifierSpecs[0].Party)
+		if c.Locked {
+			lockedOutputs++
+		}
+	}
+	assert.Equal(t, 1, lockedOutputs)
 }
 
 func TestLockEndorse(t *testing.T) {
