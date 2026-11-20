@@ -296,8 +296,8 @@ func (s *fungibleTestSuiteHelper) testZeto(t *testing.T, tokenName string, useBa
 	balanceOfResult = zeto.BalanceOf(ctx, controllerName).SignAndCall(controllerName).Wait()
 	assert.Equal(t, "5", balanceOfResult["totalBalance"].(string), "Balance of controller should be 5")
 
-	if tokenName != constants.TOKEN_ANON {
-		// for now the lock and transferLocked only works properly for the ANON token
+	if tokenName != constants.TOKEN_ANON && tokenName != constants.TOKEN_ANON_NULLIFIER {
+		// for now the lock and transferLocked flow is only covered for the ANON and ANON_NULLIFIER tokens
 		return
 	}
 
@@ -324,10 +324,16 @@ func (s *fungibleTestSuiteHelper) testZeto(t *testing.T, tokenName string, useBa
 	assert.Equal(t, "3", balanceOfResult["totalBalance"].(string), "Balance of controller should be 3")
 
 	jq = query.NewQueryBuilder().Limit(100).Equal("locked", true).Query()
-	coins = findAvailableCoins(t, ctx, s.rpc, s.domain.Name(), s.domain.CoinSchemaID(), methodName, zetoAddress, jq, func(coins []*types.ZetoCoinState) bool {
+	coins = findAvailableCoins(t, ctx, s.rpc, s.domain.Name(), s.domain.CoinSchemaID(), "pstate_queryContractStates", zetoAddress, jq, func(coins []*types.ZetoCoinState) bool {
 		return len(coins) >= 2
 	})
 	require.Len(t, coins, 2)
+	if isNullifiersToken {
+		// On a V0 pool transferLocked spends a locked coin with its nullifier (anon_nullifier_transferLocked), and
+		// finds it with a nullifier-backed query, so lock must register a nullifier for every locked output.
+		lockedWithNullifiers := findAvailableCoins[types.ZetoCoinState](t, ctx, s.rpc, s.domain.Name(), s.domain.CoinSchemaID(), methodName, zetoAddress, jq)
+		require.Len(t, lockedWithNullifiers, 2, "the V0 locked outputs must have nullifiers, because transferLocked spends them with one")
+	}
 	locked1, _ := coins[0].Data.Hash(ctx)
 	locked2, _ := coins[1].Data.Hash(ctx)
 
@@ -342,6 +348,16 @@ func (s *fungibleTestSuiteHelper) testZeto(t *testing.T, tokenName string, useBa
 	assert.Empty(t, unlockReceipt.States.LockedOutputs)
 	// the coin was unlocked back to its own owner, so no value changed hands
 	assert.Empty(t, unlockReceipt.Transfers)
+
+	// the unlocked coin counts towards the controller's balance again, which for a nullifier token needs its nullifier
+	balanceOfResult = zeto.BalanceOf(ctx, controllerName).SignAndCall(controllerName).Wait()
+	assert.Equal(t, "4", balanceOfResult["totalBalance"].(string), "Balance of controller should be 4 after unlocking 1")
+	if isNullifiersToken {
+		// and the spent locked coin is retired from the nullifier-backed view, leaving only locked1
+		findAvailableCoins(t, ctx, s.rpc, s.domain.Name(), s.domain.CoinSchemaID(), methodName, zetoAddress, jq, func(coins []*types.ZetoCoinState) bool {
+			return len(coins) == 1
+		})
+	}
 
 	log.L(ctx).Info("*************************************")
 	log.L(ctx).Infof("Recipient1 delegates the lock to recipient2")

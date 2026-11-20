@@ -31,6 +31,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner/zetosignerapi"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/query"
+	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/rpcclient"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/algorithms"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/verifiers"
 	"github.com/stretchr/testify/assert"
@@ -415,6 +416,12 @@ func (s *fungibleV1TestSuiteHelper) testZetoV1(t *testing.T, tokenName string, u
 	assert.ElementsMatch(t, []bool{false}, recipient1Locked3, "recipient1 coins after createLock #3")
 	assert.ElementsMatch(t, []int64{2, 1, 1, 1}, controllerAmounts3a, "controller coins after createLock #3 (remainder 2 + locked 1 + locked 1 + locked 1)")
 	assert.ElementsMatch(t, []bool{false, true, true, true}, controllerLocked3a, "controller coins after createLock #3 (remainder 2 + locked 1 + locked 1 + locked 1)")
+	if isNullifiersToken {
+		// V1 locked collateral is spent by its commitment (ZetoLockSpent / ZetoLockCancelled lockedInputs), never with
+		// a nullifier, so createLock must not register one for it. Its proposed spend/cancel outputs only get one when
+		// spendLock or cancelLock re-emits them.
+		requireNoLockedCoinNullifiers(t, ctx, s.rpc, s.domain.Name(), s.domain.CoinSchemaID(), zetoAddress)
+	}
 
 	balanceOfResult = zeto.BalanceOf(ctx, controllerName).SignAndCall(controllerName).Wait()
 	assert.Equal(t, "2", balanceOfResult["totalBalance"].(string), "Balance of controller should be 2 after createLock #3")
@@ -582,4 +589,30 @@ func (s *fungibleV1TestSuiteHelper) testZetoV1(t *testing.T, tokenName string, u
 
 	balanceOfResult = zeto.BalanceOf(ctx, controllerName).SignAndCall(controllerName).Wait()
 	assert.Equal(t, "3", balanceOfResult["totalBalance"].(string), "Balance of controller should be 3 after cancelLock lock3")
+
+	if isNullifiersToken {
+		requireNoLockedCoinNullifiers(t, ctx, s.rpc, s.domain.Name(), s.domain.CoinSchemaID(), zetoAddress)
+	}
+
+	log.L(ctx).Info("*************************************")
+	log.L(ctx).Infof("Spend the outputs created by spendLock and cancelLock")
+	log.L(ctx).Info("*************************************")
+	// recipient1's two 1-value coins are the outputs pinned at createLock and created by spendLock. Spending its whole
+	// balance forces them to be selected, which needs their nullifiers (nullifier tokens) and their SMT leaves.
+	recipient1Total := recipient1TransferAmount + 2
+	zeto.Transfer(ctx, []string{recipient3Name}, []uint64{uint64(recipient1Total)}).SignAndSend(recipient1Name, true).Wait()
+	balanceOfResult = zeto.BalanceOf(ctx, recipient1Name).SignAndCall(recipient1Name).Wait()
+	assert.Equal(t, "0", balanceOfResult["totalBalance"].(string), "recipient1 spent every coin, including those from spendLock")
+
+	// the controller's 3 is its remainder 2 plus the 1 returned by cancelLock
+	zeto.Transfer(ctx, []string{recipient2Name}, []uint64{3}).SignAndSend(controllerName, true).Wait()
+	balanceOfResult = zeto.BalanceOf(ctx, controllerName).SignAndCall(controllerName).Wait()
+	assert.Equal(t, "0", balanceOfResult["totalBalance"].(string), "the controller spent every coin, including the one from cancelLock")
+}
+
+// requireNoLockedCoinNullifiers asserts that no locked coin of a V1 pool has a nullifier.
+func requireNoLockedCoinNullifiers(t *testing.T, ctx context.Context, rpc rpcclient.Client, domainName, coinSchemaID string, address *pldtypes.EthAddress) {
+	locked := query.NewQueryBuilder().Limit(100).Equal("locked", true).Query()
+	withNullifiers := findAvailableCoins[types.ZetoCoinState](t, ctx, rpc, domainName, coinSchemaID, "pstate_queryContractNullifiers", address, locked)
+	assert.Empty(t, withNullifiers, "V1 locked collateral is spent by commitment and must not have a nullifier")
 }
