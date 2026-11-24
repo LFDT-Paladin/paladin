@@ -327,89 +327,69 @@ func newWitnessInputs(tokenType pb.TokenType, circuit *zetosignerapi.Circuit, ex
 	case zetosignerapi.Deposit:
 		return &wtns.DepositWitnessInputs{}, nil
 	case zetosignerapi.Withdraw:
-		if circuit.UsesNullifiers {
-			nullifierExtras, ok := extras.(*pb.ProvingRequestExtras_Nullifiers)
-			if !ok {
-				return nil, fmt.Errorf("unexpected extras type for anon nullifier circuit")
-			}
-			return &wtns.WithdrawNullifierWitnessInputs{
-				FungibleNullifierWitnessInputs: wtns.FungibleNullifierWitnessInputs{
-					Extras: nullifierExtras,
-				},
-			}, nil
+		if !circuit.UsesNullifiers {
+			return &wtns.WithdrawWitnessInputs{}, nil
 		}
-		return &wtns.WithdrawWitnessInputs{}, nil
-	case zetosignerapi.Transfer:
-		if tokenType == pb.TokenType_fungible {
-			if circuit.UsesEncryption {
-				encExtras, ok := extras.(*pb.ProvingRequestExtras_Encryption)
-				if !ok {
-					return nil, fmt.Errorf("unexpected extras type for encryption circuit")
-				}
-				return &wtns.FungibleEncWitnessInputs{Enc: encExtras}, nil
-			} else if circuit.UsesNullifiers {
-				if circuit.UsesKyc {
-					nullifierKycExtras, ok := extras.(*pb.ProvingRequestExtras_NullifiersKyc)
-					if !ok {
-						return nil, fmt.Errorf("unexpected extras type for anon nullifier kyc circuit")
-					}
-					return &wtns.FungibleNullifierKycWitnessInputs{
-						Extras: nullifierKycExtras,
-					}, nil
-				}
-				nullifierExtras, ok := extras.(*pb.ProvingRequestExtras_Nullifiers)
-				if !ok {
-					return nil, fmt.Errorf("unexpected extras type for anon nullifier circuit")
-				}
-				return &wtns.FungibleNullifierWitnessInputs{
-					Extras: nullifierExtras,
-				}, nil
-			} else {
-				return &wtns.FungibleWitnessInputs{}, nil
-			}
-		} else {
+		nullifierExtras, err := extrasAs[*pb.ProvingRequestExtras_Nullifiers](extras, "anon nullifier")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.WithdrawNullifierWitnessInputs{
+			FungibleNullifierWitnessInputs: wtns.FungibleNullifierWitnessInputs{Extras: nullifierExtras},
+		}, nil
+	case zetosignerapi.Transfer, zetosignerapi.TransferLocked:
+		if tokenType != pb.TokenType_fungible {
 			return &wtns.NonFungibleWitnessInputs{}, nil
 		}
-	case zetosignerapi.TransferLocked:
-		if tokenType == pb.TokenType_fungible {
-			if circuit.UsesEncryption {
-				encExtras, ok := extras.(*pb.ProvingRequestExtras_Encryption)
-				if !ok {
-					return nil, fmt.Errorf("unexpected extras type for encryption circuit")
-				}
-				return &wtns.FungibleEncWitnessInputs{Enc: encExtras}, nil
-			} else if circuit.UsesNullifiers {
-				if circuit.UsesKyc {
-					nullifierKycExtras, ok := extras.(*pb.ProvingRequestExtras_NullifiersKyc)
-					if !ok {
-						return nil, fmt.Errorf("unexpected extras type for anon nullifier kyc circuit")
-					}
-					return &wtns.FungibleNullifierKycWitnessInputs{
-						Extras: nullifierKycExtras,
-					}, nil
-				}
-				nullifierExtras, ok := extras.(*pb.ProvingRequestExtras_Nullifiers)
-				if !ok {
-					return nil, fmt.Errorf("unexpected extras type for anon nullifier circuit")
-				}
-				return &wtns.FungibleNullifierWitnessInputs{
-					Extras: nullifierExtras,
-				}, nil
-			} else if circuit.UsesKyc {
-				nullifierKycExtras, ok := extras.(*pb.ProvingRequestExtras_NullifiersKyc)
-				if !ok {
-					return nil, fmt.Errorf("unexpected extras type for anon nullifier kyc transferLocked circuit")
-				}
-				return &wtns.FungibleLockKycWitnessInputs{
-					Extras: nullifierKycExtras,
-				}, nil
-			}
-			return &wtns.FungibleWitnessInputs{}, nil
-		}
-		return &wtns.NonFungibleWitnessInputs{}, nil
+		return newFungibleTransferWitnessInputs(circuit, extras, circuit.Type == zetosignerapi.TransferLocked)
 	}
 
 	return nil, fmt.Errorf("unsupported circuit type %s", circuit.Type)
+}
+
+// newFungibleTransferWitnessInputs selects the witness inputs for a fungible transfer or transferLocked circuit.
+// The two share every variant except one: a transferLocked circuit can use KYC without nullifiers (e.g.
+// anon_nullifier_kyc_transferLocked, where the locked inputs are spent by commitment, not nullifier), which has its own
+// witness inputs.
+func newFungibleTransferWitnessInputs(circuit *zetosignerapi.Circuit, extras interface{}, locked bool) (witnessInputs, error) {
+	switch {
+	case circuit.UsesEncryption:
+		encExtras, err := extrasAs[*pb.ProvingRequestExtras_Encryption](extras, "encryption")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.FungibleEncWitnessInputs{Enc: encExtras}, nil
+	case circuit.UsesNullifiers && circuit.UsesKyc:
+		kycExtras, err := extrasAs[*pb.ProvingRequestExtras_NullifiersKyc](extras, "anon nullifier kyc")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.FungibleNullifierKycWitnessInputs{Extras: kycExtras}, nil
+	case circuit.UsesNullifiers:
+		nullifierExtras, err := extrasAs[*pb.ProvingRequestExtras_Nullifiers](extras, "anon nullifier")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.FungibleNullifierWitnessInputs{Extras: nullifierExtras}, nil
+	case circuit.UsesKyc && locked:
+		kycExtras, err := extrasAs[*pb.ProvingRequestExtras_NullifiersKyc](extras, "anon nullifier kyc transferLocked")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.FungibleLockKycWitnessInputs{Extras: kycExtras}, nil
+	default:
+		return &wtns.FungibleWitnessInputs{}, nil
+	}
+}
+
+// extrasAs returns the proving request extras as the type the circuit needs.
+func extrasAs[T any](extras interface{}, circuitDescription string) (T, error) {
+	typed, ok := extras.(T)
+	if !ok {
+		var zero T
+		return zero, fmt.Errorf("unexpected extras type for %s circuit", circuitDescription)
+	}
+	return typed, nil
 }
 
 func generateProof(ctx context.Context, wtns, provingKey []byte) (*types.ZKProof, error) {
