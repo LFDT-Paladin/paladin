@@ -402,6 +402,7 @@ func (z *Zeto) GetHandler(method, tokenName string, variant types.ZetoVariant) t
 	case types.METHOD_TRANSFER:
 		return fungible.NewTransferHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema, z.dataSchema)
 	case types.METHOD_TRANSFER_LOCKED:
+		// V0 locking flow (lock + transferLocked): nullifier tokens are not supported, use V1 for locking with nullifiers
 		if !isV0 {
 			return nil
 		}

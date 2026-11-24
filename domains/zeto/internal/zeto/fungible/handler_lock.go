@@ -39,6 +39,11 @@ import (
 
 var _ types.DomainHandler = &lockHandler{}
 
+// lockHandler implements the V0 (lock + transferLocked) locking flow only; V1 pools use createLock/spendLock/cancelLock.
+//
+// Nullifier tokens are NOT supported in the V0 locking flows (lock, transferLocked). This handler does not make any
+// guarantees about the nullifiers of the locked outputs it produces, and locked coins of a V0 nullifier token may not
+// be spendable through Paladin. Use a V1 pool for locking with nullifier tokens.
 type lockHandler struct {
 	baseHandler
 	callbacks plugintk.DomainCallbacks
@@ -160,9 +165,8 @@ func (h *lockHandler) Assemble(ctx context.Context, tx *types.ParsedTransaction,
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorPrepTxOutputs, err)
 	}
-	// Keep the nullifier specs on the locked outputs (unlike the V1 createLock). On a V0 pool, transferLocked spends a
-	// locked coin with its nullifier (e.g. anon_nullifier_transferLocked), finds it with a nullifier-backed query, and the
-	// spend event reports that nullifier, so each locked output needs one registered here.
+	// Nullifier tokens are not supported in the V0 locking flows, so no nullifier handling is attempted for the locked
+	// outputs here (the nullifier specs produced by prepareOutputsForTransfer are left as-is, not curated for spending).
 	outputStates = append(outputStates, lockedOutputStates...)
 
 	contractAddress, err := pldtypes.ParseEthAddress(req.Transaction.ContractInfo.ContractAddress)

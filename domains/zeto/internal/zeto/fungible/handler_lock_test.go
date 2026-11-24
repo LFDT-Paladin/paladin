@@ -211,8 +211,8 @@ func TestLockAssemble(t *testing.T) {
 	assert.NotNil(t, res)
 }
 
-// A V0 locked output of a nullifier token is spent by transferLocked with its nullifier, so lock must keep the
-// NullifierSpecs on it (createLock, the V1 equivalent, clears them because V1 spends locked coins by commitment).
+// Nullifier tokens are not supported in the V0 locking flows; this only pins the current assembly output (the
+// nullifier specs from prepareOutputsForTransfer are left on every output), not a supported spend path.
 func TestLockAssembleNullifierTokenKeepsLockedNullifiers(t *testing.T) {
 	coin := "{\"salt\":\"0x042fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec\",\"owner\":\"0x19d2ee6b9770a4f8d7c3b7906bc7595684509166fa42d718d1d880b62bcb7922\",\"amount\":\"0x0f\"}"
 	h := lockHandler{

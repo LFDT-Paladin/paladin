@@ -40,6 +40,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// transferLockedHandler implements the V0 (lock + transferLocked) locking flow only; V1 pools use
+// createLock/spendLock/cancelLock.
+//
+// Nullifier tokens are NOT supported in the V0 locking flows (lock, transferLocked). The nullifier-related code paths
+// below only exist to match the V0 contract ABIs, and spending locked coins of a V0 nullifier token is not supported.
+// Use a V1 pool for locking with nullifier tokens.
 type transferLockedHandler struct {
 	baseHandler
 	callbacks plugintk.DomainCallbacks
