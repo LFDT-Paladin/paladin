@@ -217,7 +217,7 @@ async function main(): Promise<boolean> {
   logger.log("Locking cash amount from investor2...");
   receipt = await zetoCash
     .using(paladin3)
-    .createLock(investor2, {
+    .createTransferLock(investor2, {
       recipients: [
         {
           to: investor1,
@@ -230,7 +230,7 @@ async function main(): Promise<boolean> {
     .waitForReceipt(DEFAULT_POLL_TIMEOUT);
   if (!checkReceipt(receipt)) return false;
 
-  // The lock id is carried on the persisted lock-info state produced by createLock.
+  // The lock id is carried on the persisted lock-info state produced by createTransferLock.
   logger.log("Waiting for lock operation to settle...");
   let cashLockId: string | undefined;
   const pollStartTime = Date.now();

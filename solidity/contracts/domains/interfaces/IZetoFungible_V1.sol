@@ -17,12 +17,13 @@ interface IZetoFungible_V1 {
 
     function transfer(TransferParam[] memory transfers) external;
 
-    /// @notice Domain transaction shape (Paladin); not the on-chain ILockableCapability.createLock entrypoint.
+    /// @notice Domain transaction shape (Paladin), named as Noto's equivalent; it submits the on-chain
+    ///         ILockableCapability.createLock entrypoint.
     ///         The lock is created by, and over the tokens of, the transaction sender.
     /// @param recipients intended recipients for the tokens when the lock is spent. Used to construct the spendCommitment. The cancelCommitment is constructed to refund the tokens back to the sender.
     ///                   Each recipient's data is shared privately with that recipient when the lock is spent.
     /// @param data application-specific data for the create operation, shared privately with the sender and the recipients.
-    function createLock(
+    function createTransferLock(
         TransferParam[] calldata recipients,
         bytes calldata data
     ) external;

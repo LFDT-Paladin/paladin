@@ -70,8 +70,9 @@ func TestZetoFungibleABIForVariant(t *testing.T) {
 	require.NotEmpty(t, v0)
 	require.NotEmpty(t, v1)
 	// V1 added the lock lifecycle methods; V0 has the legacy lock()
-	assert.NotNil(t, v1.Functions()["createLock"])
-	assert.Nil(t, v0.Functions()["createLock"])
+	assert.NotNil(t, v1.Functions()["createTransferLock"])
+	assert.Nil(t, v1.Functions()["createLock"], "createLock is the on-chain name, not the domain method")
+	assert.Nil(t, v0.Functions()["createTransferLock"])
 	assert.NotNil(t, v0.Functions()["lock"])
 
 	// an unknown variant has no ABI, so none of its functions resolve

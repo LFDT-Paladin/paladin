@@ -23,7 +23,7 @@ import "github.com/hyperledger-firefly/signer/pkg/abi"
 // which is only the Paladin domain RPC surface.
 var LockableCapabilityCreateLockABI = &abi.Entry{
 	Type:            abi.Function,
-	Name:            METHOD_CREATE_LOCK,
+	Name:            "createLock", // the on-chain name; the Paladin domain method is METHOD_CREATE_TRANSFER_LOCK
 	StateMutability: abi.NonPayable,
 	Inputs: abi.ParameterArray{
 		{Name: "createArgs", Type: "bytes"},

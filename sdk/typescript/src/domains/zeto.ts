@@ -14,7 +14,7 @@ export const IDEN3_PUBKEY_BABYJUBJUB_COMPRESSED_0X =
   "iden3_pubkey_babyjubjub_compressed_0x";
 
 const zetoAbi = zetoPrivateJSON.abi;
-// The V1 transaction API: createLock / spendLock / cancelLock in place of V0's lock / transferLocked.
+// The V1 transaction API: createTransferLock / spendLock / cancelLock in place of V0's lock / transferLocked.
 const zetoAbiV1 = zetoPrivateV1JSON.abi;
 const zetoNonFungibleAbi = zetoNonFungiblePrivateJSON.abi;
 const zetoPublicAbi = zetoPublicJSON.abi;
@@ -35,7 +35,7 @@ export const zetoConstructorABIWithVariant = {
 };
 
 // The lock is created by, and over the tokens of, the transaction sender.
-export interface ZetoCreateLockParams {
+export interface ZetoCreateTransferLockParams {
   recipients: ZetoTransfer[];
   data: string;
 }
@@ -290,13 +290,13 @@ export class ZetoInstance {
   // V1 replaces V0's lock/transferLocked pair: the spend recipients are pinned when the lock is created, so the
   // delegate's spendLock can be encoded and authorised ahead of time.
 
-  createLock(from: PaladinVerifier, data: ZetoCreateLockParams) {
+  createTransferLock(from: PaladinVerifier, data: ZetoCreateTransferLockParams) {
     return new TransactionFuture(
       this.paladin,
       this.paladin.sendTransaction({
         type: TransactionType.PRIVATE,
         abi: zetoAbiV1,
-        function: "createLock",
+        function: "createTransferLock",
         to: this.address,
         from: from.lookup,
         data: {

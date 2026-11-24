@@ -269,10 +269,10 @@ func ComputeZetoFungibleV1LockID(pool *pldtypes.EthAddress, publicCreateLockMsgS
 	return types.ComputeZetoLockIDV1(*pool, publicCreateLockMsgSender, txID)
 }
 
-// CreateLock builds a domain tx for IZetoFungible_V1.createLock(recipients, data). The lock is created by, and over
-// the tokens of, whoever signs it; to is the spend recipient pinned in lock info (Recipients[].To).
-func (z *ZetoHelperFungible) CreateLock(ctx context.Context, to string, amount int) *DomainTransactionHelper {
-	fn := types.ZetoFungibleFunctionForVariant(types.ZetoVariant_V1, types.METHOD_CREATE_LOCK)
+// CreateTransferLock builds a domain tx for IZetoFungible_V1.createTransferLock(recipients, data). The lock is created
+// by, and over the tokens of, whoever signs it; to is the spend recipient pinned in lock info (Recipients[].To).
+func (z *ZetoHelperFungible) CreateTransferLock(ctx context.Context, to string, amount int) *DomainTransactionHelper {
+	fn := types.ZetoFungibleFunctionForVariant(types.ZetoVariant_V1, types.METHOD_CREATE_TRANSFER_LOCK)
 	emptyData := pldtypes.HexBytes{}
 	return NewDomainTransactionHelper(ctx, z.t, z.rpc, z.Address, fn, toJSON(z.t, &types.CreateLockParams{
 		Recipients: []*types.FungibleTransferParamEntry{

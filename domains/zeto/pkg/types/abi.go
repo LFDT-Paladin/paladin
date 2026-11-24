@@ -55,16 +55,16 @@ func ZetoFungibleFunctionForVariant(variant ZetoVariant, name string) *abi.Entry
 }
 
 const (
-	METHOD_MINT            = "mint"
-	METHOD_TRANSFER        = "transfer"
-	METHOD_TRANSFER_LOCKED = "transferLocked"
-	METHOD_LOCK            = "lock"
-	METHOD_CREATE_LOCK     = "createLock"
-	METHOD_SPEND_LOCK      = "spendLock"
-	METHOD_CANCEL_LOCK     = "cancelLock"
-	METHOD_DEPOSIT         = "deposit"
-	METHOD_WITHDRAW        = "withdraw"
-	METHOD_BALANCE_OF      = "balanceOf"
+	METHOD_MINT                 = "mint"
+	METHOD_TRANSFER             = "transfer"
+	METHOD_TRANSFER_LOCKED      = "transferLocked"
+	METHOD_LOCK                 = "lock"
+	METHOD_CREATE_TRANSFER_LOCK = "createTransferLock"
+	METHOD_SPEND_LOCK           = "spendLock"
+	METHOD_CANCEL_LOCK          = "cancelLock"
+	METHOD_DEPOSIT              = "deposit"
+	METHOD_WITHDRAW             = "withdraw"
+	METHOD_BALANCE_OF           = "balanceOf"
 )
 
 type InitializerParams struct {
@@ -126,7 +126,7 @@ type LockParams struct {
 	Delegate *pldtypes.EthAddress `json:"delegate"`
 }
 
-// CreateLockParams is the Paladin domain JSON for IZetoFungible_V1.createLock (see ZetoVariant_V1 / IZetoFungible_V1.sol).
+// CreateLockParams is the Paladin domain JSON for IZetoFungible_V1.createTransferLock (see ZetoVariant_V1 / IZetoFungible_V1.sol).
 //
 // The lock is created by, and over the tokens of, the transaction sender: only the sender can prove the spend of its
 // own coins, so there is no separate "from". The locked value is the sum of the recipients' amounts.
@@ -135,7 +135,7 @@ type LockParams struct {
 // The prepared public transaction uses ILockableCapability.createLock on the pool (see types.LockableCapabilityCreateLockABI).
 type CreateLockParams struct {
 	Recipients []*FungibleTransferParamEntry `json:"recipients,omitempty"`
-	// No omitempty: IZetoFungible_V1.createLock ABI validation requires a data key (bytes may be empty "0x").
+	// No omitempty: IZetoFungible_V1.createTransferLock ABI validation requires a data key (bytes may be empty "0x").
 	Data pldtypes.HexBytes `json:"data"`
 }
 

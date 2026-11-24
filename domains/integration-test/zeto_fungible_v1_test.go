@@ -271,7 +271,7 @@ func (s *fungibleV1TestSuiteHelper) testZetoV1(t *testing.T, tokenName string, u
 	rpcerr = s.rpc.CallRPC(ctx, &recipient1EthAddrStr, "ptx_resolveVerifier", recipient1Name, algorithms.ECDSA_SECP256K1, verifiers.ETH_ADDRESS)
 	require.Nil(t, rpcerr)
 
-	waitLock1 := zeto.CreateLock(ctx, recipient1Name, 1).SignAndSend(controllerName, true).Wait()
+	waitLock1 := zeto.CreateTransferLock(ctx, recipient1Name, 1).SignAndSend(controllerName, true).Wait()
 	tr1 := helpers.DecodeTransactionInvokeResult(t, waitLock1)
 	require.NotNil(t, tr1.PreparedTransaction)
 	require.NotEmpty(t, tr1.PreparedTransaction.From)
@@ -322,7 +322,7 @@ func (s *fungibleV1TestSuiteHelper) testZetoV1(t *testing.T, tokenName string, u
 	assert.ElementsMatch(t, []int64{4, 1}, controllerAmounts1, "controller coins after createLock #1 (remainder 4 + locked 1)")
 	assert.ElementsMatch(t, []bool{false, true}, controllerLocked1, "controller coins after createLock #1 (remainder 4 + locked 1)")
 
-	waitLock2 := zeto.CreateLock(ctx, recipient1Name, 1).SignAndSend(controllerName, true).Wait()
+	waitLock2 := zeto.CreateTransferLock(ctx, recipient1Name, 1).SignAndSend(controllerName, true).Wait()
 	tr2 := helpers.DecodeTransactionInvokeResult(t, waitLock2)
 	require.NotNil(t, tr2.PreparedTransaction)
 	require.NotEmpty(t, tr2.PreparedTransaction.From)
@@ -371,7 +371,7 @@ func (s *fungibleV1TestSuiteHelper) testZetoV1(t *testing.T, tokenName string, u
 	balanceOfResult = zeto.BalanceOf(ctx, controllerName).SignAndCall(controllerName).Wait()
 	assert.Equal(t, "3", balanceOfResult["totalBalance"].(string), "Balance of controller should be 3 after createLock #2")
 
-	waitLock3 := zeto.CreateLock(ctx, recipient1Name, 1).SignAndSend(controllerName, true).Wait()
+	waitLock3 := zeto.CreateTransferLock(ctx, recipient1Name, 1).SignAndSend(controllerName, true).Wait()
 	tr3 := helpers.DecodeTransactionInvokeResult(t, waitLock3)
 	require.NotNil(t, tr3.PreparedTransaction)
 	require.NotEmpty(t, tr3.PreparedTransaction.From)

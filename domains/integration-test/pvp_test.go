@@ -414,7 +414,7 @@ func (s *pvpTestSuite) TestNotoForZeto() {
 	// Fungible V1 (v0.5.x) replaces the V0 lock/transferLocked pair with the createLock/spendLock lifecycle. The
 	// recipient is pinned when the lock is created rather than when it is spent, so bob names alice here; spendLock
 	// then pays out whatever the persisted lock info says, which is what makes the atom's call safe to pre-encode.
-	createLockResult := zeto.CreateLock(ctx, alice, 1).SignAndSend(bob, true).Wait()
+	createLockResult := zeto.CreateTransferLock(ctx, alice, 1).SignAndSend(bob, true).Wait()
 	createLockTx := helpers.DecodeTransactionInvokeResult(t, createLockResult)
 	require.NotNil(t, createLockTx.PreparedTransaction)
 	chainLockID, calculatedLockID := helpers.ZetoLockIDsFromCreateLockReceipt(ctx, t, rpc, tb, &zeto.ZetoHelper, createLockTx)

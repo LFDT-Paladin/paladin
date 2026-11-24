@@ -223,6 +223,12 @@ func TestCreateLockPrepare_EncodesCreateArgs(t *testing.T) {
 	assert.NotEmpty(t, params["createArgs"])
 	assert.NotEmpty(t, params["spendCommitment"])
 	assert.NotEmpty(t, params["cancelCommitment"])
+	// the domain method is createTransferLock, but the prepared public call is the pool's ILockableCapability.createLock
+	var fn struct {
+		Name string `json:"name"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(res.Transaction.FunctionAbiJson), &fn))
+	assert.Equal(t, "createLock", fn.Name)
 	// the outer data is only the Paladin tx metadata
 	envelope, err := common.EncodeTransactionData(ctx, req.Transaction, req.InfoStates)
 	require.NoError(t, err)

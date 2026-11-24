@@ -412,7 +412,7 @@ func (z *Zeto) GetHandler(method, tokenName string, variant types.ZetoVariant) t
 			return nil
 		}
 		return fungible.NewLockHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema)
-	case types.METHOD_CREATE_LOCK:
+	case types.METHOD_CREATE_TRANSFER_LOCK:
 		if isV0 {
 			return nil
 		}
