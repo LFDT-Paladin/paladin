@@ -268,7 +268,7 @@ func lockOperationInfoStates(ctx context.Context, dataSchema *prototk.StateSchem
 }
 
 // loadCoinStatesByIDs loads fungible coin states by Paladin state id (.id), in the same order as stateIDs.
-func loadCoinStatesByIDs(ctx context.Context, callbacks plugintk.DomainCallbacks, coinSchema *prototk.StateSchema, useNullifiers bool, stateQueryContext string, stateIDs []pldtypes.Bytes32, requireLocked bool) (*preparedInputs, []*prototk.StoredState, bool, error) {
+func loadCoinStatesByIDs(ctx context.Context, callbacks plugintk.DomainCallbacks, coinSchema *prototk.StateSchema, stateQueryContext string, stateIDs []pldtypes.Bytes32, requireLocked bool) (*preparedInputs, []*prototk.StoredState, bool, error) {
 	stored, err := getCoinStatesByIDs(ctx, callbacks, coinSchema, stateQueryContext, stateIDs)
 	if err != nil {
 		return nil, nil, false, err

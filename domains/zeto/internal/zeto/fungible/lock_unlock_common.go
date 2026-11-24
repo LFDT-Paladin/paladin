@@ -132,13 +132,13 @@ func loadLockedCoins(ctx context.Context, callbacks plugintk.DomainCallbacks, co
 	if err != nil {
 		return nil, false, err
 	}
-	inputs, _, revert, err := loadCoinStatesByIDs(ctx, callbacks, coinSchema, useNullifiers, stateQueryContext, lockedInputIDs, true)
+	inputs, _, revert, err := loadCoinStatesByIDs(ctx, callbacks, coinSchema, stateQueryContext, lockedInputIDs, true)
 	return inputs, revert, err
 }
 
 func loadPinnedOutputs(ctx context.Context, callbacks plugintk.DomainCallbacks, coinSchema *prototk.StateSchema, outputIDs []pldtypes.Bytes32, useNullifiers bool, stateQueryContext string) (*pinnedOutputLoad, bool, error) {
 	// Pinned coins are InfoStates at createLock; load by id even before ZetoLockSpent/ZetoLockCancelled confirms them.
-	prepared, stored, revert, err := loadCoinStatesByIDs(ctx, callbacks, coinSchema, useNullifiers, stateQueryContext, outputIDs, false)
+	prepared, stored, revert, err := loadCoinStatesByIDs(ctx, callbacks, coinSchema, stateQueryContext, outputIDs, false)
 	if err != nil {
 		return nil, revert, err
 	}
@@ -431,16 +431,12 @@ func (h *unlockCommon) prepare(ctx context.Context, tx *types.ParsedTransaction,
 		if err != nil {
 			return nil, i18n.WrapError(ctx, err, msgs.MsgErrorParseTxId)
 		}
-		// Inner tuple `data` is the commitment preimage (SpendData/CancelData, always empty: see zetoLockOperationData);
-		// outer `data` carries Paladin tx metadata.
 		argsWire := zetoSpendLockArgsWireJSON{
 			TxID:          txID32.HexString0xPrefix(),
 			LockedOutputs: zetoSpendLockEmptyLockedOutputs,
 			Outputs:       outputs,
 			Proof:         pldtypes.HexBytes(proofBytes).HexString0xPrefix(),
-			// Inner ZetoSpendLockArgs.data must match the spendCommitment/cancelCommitment preimage (SpendData/CancelData)
-			// pinned at createLock. It is sent in the clear, which is why it is empty and the recipients are kept elsewhere.
-			Data: op.data(li).HexString0xPrefix(),
+			Data:          op.data(li).HexString0xPrefix(),
 		}
 		argsJSON, err := json.Marshal([]any{argsWire})
 		if err != nil {
