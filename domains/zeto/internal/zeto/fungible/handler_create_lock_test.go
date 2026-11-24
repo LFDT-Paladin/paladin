@@ -148,6 +148,32 @@ func TestCreateLockInitAndEndorse(t *testing.T) {
 	assert.Nil(t, endorseRes)
 }
 
+func TestCreateLockInit_QualifiesRecipients(t *testing.T) {
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, nil)
+	tx := &types.ParsedTransaction{
+		Transaction: &prototk.TransactionSpecification{From: "alice@node1"},
+		Params: &types.CreateLockParams{
+			Recipients: []*types.FungibleTransferParamEntry{{To: "bob", Amount: pldtypes.Uint64ToUint256(1)}},
+		},
+	}
+	res, err := h.Init(t.Context(), tx, &prototk.InitTransactionRequest{})
+	require.NoError(t, err)
+	require.Len(t, res.RequiredVerifiers, 3)
+	assert.Equal(t, "bob@node1", res.RequiredVerifiers[2].Lookup, "a bare recipient is resolved on the sender's node")
+}
+
+func TestCreateLockInit_InvalidRecipient(t *testing.T) {
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, nil)
+	tx := &types.ParsedTransaction{
+		Transaction: &prototk.TransactionSpecification{From: "alice@node1"},
+		Params: &types.CreateLockParams{
+			Recipients: []*types.FungibleTransferParamEntry{{To: "bob@node1@node2", Amount: pldtypes.Uint64ToUint256(1)}},
+		},
+	}
+	_, err := h.Init(t.Context(), tx, &prototk.InitTransactionRequest{})
+	assert.ErrorContains(t, err, "PD020006")
+}
+
 func TestCreateLockPrepare_EncodesCreateArgs(t *testing.T) {
 	ctx := t.Context()
 	lockID := pldtypes.MustParseBytes32("0x" + strings.Repeat("66", 32))
@@ -392,6 +418,39 @@ func TestCreateLockAssemble_MissingRecipientVerifier(t *testing.T) {
 	}
 	_, err := h.Assemble(ctx, tx, req)
 	require.Error(t, err)
+}
+
+func TestCreateLockAssemble_InvalidRecipient(t *testing.T) {
+	ctx := context.Background()
+	h := NewCreateLockHandler("zeto", mockLockAssembleCallbacks("", nil),
+		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+	txSpec := &prototk.TransactionSpecification{
+		From:          "controller@node",
+		TransactionId: "0x" + strings.Repeat("59", 32),
+		ContractInfo:  &prototk.ContractInfo{ContractAddress: "0x1234567890123456789012345678901234567890"},
+	}
+	tx := &types.ParsedTransaction{
+		Transaction: txSpec,
+		DomainConfig: &types.DomainInstanceConfig{
+			TokenName: "Zeto_Anon",
+			Circuits:  &zetosignerapi.Circuits{types.METHOD_TRANSFER: {Name: "anon", UsesNullifiers: false}},
+		},
+		Params: &types.CreateLockParams{
+			From: "controller@node",
+			Recipients: []*types.FungibleTransferParamEntry{
+				{To: "recipient@node@other", Amount: pldtypes.Uint64ToUint256(1)},
+			},
+		},
+	}
+	req := &prototk.AssembleTransactionRequest{
+		Transaction: txSpec,
+		ResolvedVerifiers: []*prototk.ResolvedVerifier{
+			{Lookup: "controller@node", Verifier: testCoinOwnerBJJ, Algorithm: h.getAlgoZetoSnarkBJJ(), VerifierType: zetosignerapi.IDEN3_PUBKEY_BABYJUBJUB_COMPRESSED_0X},
+			{Lookup: "controller@node", Verifier: "0x74e71b05854ee819cb9397be01c82570a178d019", Algorithm: algorithms.ECDSA_SECP256K1, VerifierType: verifiers.ETH_ADDRESS},
+		},
+	}
+	_, err := h.Assemble(ctx, tx, req)
+	assert.ErrorContains(t, err, "PD020006")
 }
 
 func TestCreateLockAssemble_NullifierWithRemainder(t *testing.T) {

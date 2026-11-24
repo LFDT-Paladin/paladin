@@ -66,7 +66,7 @@ func TestComputeCreateLockCommitments(t *testing.T) {
 	ctx := context.Background()
 	coin, err := makeCoin(testCoinStateJSON(false))
 	require.NoError(t, err)
-	spendData, err := recipientsForLockInfoJSON(&types.CreateLockParams{
+	spendData, err := recipientsForLockInfoJSON(t.Context(), &types.CreateLockParams{
 		From: "controller@node",
 		Recipients: []*types.FungibleTransferParamEntry{
 			{To: "alice@node", Amount: pldtypes.Uint64ToUint256(1)},

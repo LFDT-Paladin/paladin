@@ -20,7 +20,6 @@ import (
 	"encoding/json"
 	"math/big"
 	"slices"
-	"strings"
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/pldmsgs"
@@ -519,44 +518,50 @@ func getAlgoZetoSnarkBJJ(name string) string {
 	return zetosignerapi.AlgoDomainZetoSnarkBJJ(name)
 }
 
-// qualifyPartyLookup maps a short Paladin identity (e.g. "controller") to the node-qualified form used in
-// ResolvedVerifiers (e.g. "controller@node1"), matching testbed_prepare and the private TX manager.
-func qualifyPartyLookup(lookup, txFrom string) string {
-	lookup = strings.TrimSpace(lookup)
-	if lookup == "" || strings.Contains(lookup, "@") {
-		return lookup
+// qualifiedRecipients returns copies of the recipients (skipping nil entries) with each To fully qualified, using the
+// sender's node for a recipient given without one. tx.Transaction.From always reaches the domain fully qualified with
+// the local node (the TX manager and testbed both qualify it), so this matches how Paladin resolves the bare identity.
+func qualifiedRecipients(ctx context.Context, recipients []*types.FungibleTransferParamEntry, txFrom string) ([]*types.FungibleTransferParamEntry, error) {
+	senderNode, err := pldtypes.PrivateIdentityLocator(txFrom).Node(ctx, false)
+	if err != nil {
+		return nil, err
 	}
-	if at := strings.Index(txFrom, "@"); at > 0 {
-		return lookup + txFrom[at:]
+	out := make([]*types.FungibleTransferParamEntry, 0, len(recipients))
+	for _, r := range recipients {
+		if r == nil {
+			continue
+		}
+		to, err := pldtypes.PrivateIdentityLocator(r.To).FullyQualified(ctx, senderNode)
+		if err != nil {
+			return nil, err
+		}
+		entry := *r
+		entry.To = to.String()
+		out = append(out, &entry)
 	}
-	return lookup
+	return out, nil
 }
 
 // cancelRecipientsForLockInfoJSON returns the single owner return entry for cancelLock (locked collateral total).
 func cancelRecipientsForLockInfoJSON(owner string, lockedTotal *pldtypes.HexUint256) ([]byte, error) {
 	entry := &types.FungibleTransferParamEntry{
-		To:     qualifyPartyLookup(owner, owner),
+		To:     owner,
 		Amount: lockedTotal,
 	}
 	return json.Marshal([]*types.FungibleTransferParamEntry{entry})
 }
 
-// recipientsForLockInfoJSON returns createLock recipients with Paladin To lookups aligned to tx.Transaction.From
-// so spendLock assemble can resolve BJJ verifiers from Init.
-func recipientsForLockInfoJSON(params *types.CreateLockParams, txFrom string) ([]byte, error) {
+// recipientsForLockInfoJSON returns createLock recipients with Paladin To lookups fully qualified (see
+// qualifiedRecipients), so spendLock assemble can resolve BJJ verifiers from Init.
+func recipientsForLockInfoJSON(ctx context.Context, params *types.CreateLockParams, txFrom string) ([]byte, error) {
 	if params == nil {
 		return json.Marshal([]*types.FungibleTransferParamEntry{})
 	}
-	out := make([]*types.FungibleTransferParamEntry, 0, len(params.Recipients))
-	for _, r := range params.Recipients {
-		if r == nil {
-			continue
-		}
-		entry := *r
-		entry.To = qualifyPartyLookup(entry.To, txFrom)
-		out = append(out, &entry)
+	recipients, err := qualifiedRecipients(ctx, params.Recipients, txFrom)
+	if err != nil {
+		return nil, err
 	}
-	return json.Marshal(out)
+	return json.Marshal(recipients)
 }
 
 func marshalTokenSecrets(input, output []uint64) ([]byte, error) {

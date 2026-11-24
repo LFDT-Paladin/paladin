@@ -852,7 +852,7 @@ func mockLockAssembleCallbacks(lockInfoJSON string, coinsByID map[string]string)
 
 func testLockInfoForAssemble(t *testing.T, lockID pldtypes.Bytes32, lockedID, spendID string, amount uint64) *types.ZetoLockInfoState {
 	t.Helper()
-	spendData, err := recipientsForLockInfoJSON(&types.CreateLockParams{
+	spendData, err := recipientsForLockInfoJSON(t.Context(), &types.CreateLockParams{
 		From: "spender@node",
 		Recipients: []*types.FungibleTransferParamEntry{
 			{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(amount)},

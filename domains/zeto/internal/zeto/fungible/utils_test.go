@@ -20,16 +20,44 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestQualifyPartyLookup(t *testing.T) {
-	assert.Equal(t, "controller@node1", qualifyPartyLookup("controller", "controller@node1"))
-	assert.Equal(t, "alice@node2", qualifyPartyLookup("alice@node2", "controller@node1"))
-	assert.Equal(t, "bob", qualifyPartyLookup("bob", "controller"))
+func TestQualifiedRecipients(t *testing.T) {
+	amt := pldtypes.Uint64ToUint256(1)
+	in := []*types.FungibleTransferParamEntry{
+		{To: "controller", Amount: amt},
+		nil,
+		{To: "alice@node2", Amount: amt},
+	}
+	out, err := qualifiedRecipients(t.Context(), in, "controller@node1")
+	require.NoError(t, err)
+	require.Len(t, out, 2)
+	assert.Equal(t, "controller@node1", out[0].To, "a bare recipient takes the sender's node")
+	assert.Equal(t, "alice@node2", out[1].To, "an already qualified recipient is kept")
+	assert.Equal(t, "controller", in[0].To, "the input entries are not modified")
+}
+
+func TestQualifiedRecipientsErrors(t *testing.T) {
+	amt := pldtypes.Uint64ToUint256(1)
+	// the sender always arrives fully qualified, so a bare one is rejected
+	_, err := qualifiedRecipients(t.Context(), []*types.FungibleTransferParamEntry{{To: "bob", Amount: amt}}, "controller")
+	assert.ErrorContains(t, err, "PD020017")
+	// malformed recipient identities fail up front, rather than at verifier resolution
+	for _, to := range []string{"a@b@c", "bad identity", ""} {
+		_, err = qualifiedRecipients(t.Context(), []*types.FungibleTransferParamEntry{{To: to, Amount: amt}}, "controller@node1")
+		assert.Error(t, err, "recipient %q", to)
+	}
 }
 
 func TestRecipientsForLockInfoJSON_NilParams(t *testing.T) {
-	raw, err := recipientsForLockInfoJSON(nil, "alice@node")
+	raw, err := recipientsForLockInfoJSON(t.Context(), nil, "alice@node")
 	require.NoError(t, err)
 	assert.Equal(t, "[]", string(raw))
+}
+
+func TestRecipientsForLockInfoJSON_UnqualifiedSender(t *testing.T) {
+	_, err := recipientsForLockInfoJSON(t.Context(), &types.CreateLockParams{
+		Recipients: []*types.FungibleTransferParamEntry{{To: "bob", Amount: pldtypes.Uint64ToUint256(1)}},
+	}, "alice")
+	assert.ErrorContains(t, err, "PD020017")
 }
 
 func TestTrimZeroUtxos(t *testing.T) {
@@ -71,7 +99,7 @@ func TestCancelRecipientsForLockInfoJSON(t *testing.T) {
 
 func TestRecipientsForLockInfoJSON(t *testing.T) {
 	amt := pldtypes.Uint64ToUint256(1)
-	raw, err := recipientsForLockInfoJSON(&types.CreateLockParams{
+	raw, err := recipientsForLockInfoJSON(t.Context(), &types.CreateLockParams{
 		From: "controller",
 		Recipients: []*types.FungibleTransferParamEntry{
 			{To: "controller", Amount: amt},

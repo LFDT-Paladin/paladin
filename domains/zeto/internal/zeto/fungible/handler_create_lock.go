@@ -146,13 +146,17 @@ func (h *createLockHandler) Init(ctx context.Context, tx *types.ParsedTransactio
 	// we need to construct the outputs for the intended recipients, as the lock info state will be constructed later
 	// and the recipients will be pinned in the lock info state
 	params := tx.Params.(*types.CreateLockParams)
-	for _, recipient := range params.Recipients {
+	// Qualified with the sender's node, exactly as Assemble does before looking the recipient up in
+	// ResolvedVerifiers. Registering the bare form here would leave the resolved set keyed on "alice"
+	// while Assemble searches for "alice@node1", so a createLock from a node-qualified sender to an
+	// unqualified recipient could never resolve.
+	recipients, err := qualifiedRecipients(ctx, params.Recipients, tx.Transaction.From)
+	if err != nil {
+		return nil, err
+	}
+	for _, recipient := range recipients {
 		rv = append(rv, &prototk.ResolveVerifierRequest{
-			// Qualified with the sender's node, exactly as Assemble does before looking the recipient up in
-			// ResolvedVerifiers. Registering the bare form here would leave the resolved set keyed on "alice"
-			// while Assemble searches for "alice@node1", so a createLock from a node-qualified sender to an
-			// unqualified recipient could never resolve.
-			Lookup:       qualifyPartyLookup(recipient.To, tx.Transaction.From),
+			Lookup:       recipient.To,
 			Algorithm:    h.getAlgoZetoSnarkBJJ(),
 			VerifierType: zetosignerapi.IDEN3_PUBKEY_BABYJUBJUB_COMPRESSED_0X,
 		})
@@ -229,14 +233,9 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 	}
 	// construct the proposed spend states for the recipients,
 	// these will be used to construct the spendCommitment for the lock
-	proposedSpendRecipients := make([]*types.FungibleTransferParamEntry, 0, len(params.Recipients))
-	for _, r := range params.Recipients {
-		if r == nil {
-			continue
-		}
-		entry := *r
-		entry.To = qualifyPartyLookup(entry.To, tx.Transaction.From)
-		proposedSpendRecipients = append(proposedSpendRecipients, &entry)
+	proposedSpendRecipients, err := qualifiedRecipients(ctx, params.Recipients, tx.Transaction.From)
+	if err != nil {
+		return nil, err
 	}
 	var proposedSpendCoins []*types.ZetoCoin
 	var proposedSpendStates []*pb.NewState
@@ -299,7 +298,7 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 		return nil, err
 	}
 	salt := crypto.NewSalt()
-	proposedSpendDataJSON, err := recipientsForLockInfoJSON(params, tx.Transaction.From)
+	proposedSpendDataJSON, err := recipientsForLockInfoJSON(ctx, params, tx.Transaction.From)
 	if err != nil {
 		return nil, err
 	}
