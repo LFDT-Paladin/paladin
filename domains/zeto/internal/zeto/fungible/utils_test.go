@@ -47,14 +47,14 @@ func TestQualifiedRecipientsErrors(t *testing.T) {
 	}
 }
 
-func TestRecipientsForLockInfoJSON_NilParams(t *testing.T) {
-	raw, err := recipientsForLockInfoJSON(t.Context(), nil, "alice@node")
+func TestSpendRecipientsForLockInfo_NilParams(t *testing.T) {
+	recipients, err := spendRecipientsForLockInfo(t.Context(), nil, "alice@node")
 	require.NoError(t, err)
-	assert.Equal(t, "[]", string(raw))
+	assert.Empty(t, recipients)
 }
 
-func TestRecipientsForLockInfoJSON_UnqualifiedSender(t *testing.T) {
-	_, err := recipientsForLockInfoJSON(t.Context(), &types.CreateLockParams{
+func TestSpendRecipientsForLockInfo_UnqualifiedSender(t *testing.T) {
+	_, err := spendRecipientsForLockInfo(t.Context(), &types.CreateLockParams{
 		Recipients: []*types.FungibleTransferParamEntry{{To: "bob", Amount: pldtypes.Uint64ToUint256(1)}},
 	}, "alice")
 	assert.ErrorContains(t, err, "PD020017")
@@ -86,28 +86,23 @@ func TestUtxosFromCoins(t *testing.T) {
 	assert.NotEqual(t, "0", outs[0])
 }
 
-func TestCancelRecipientsForLockInfoJSON(t *testing.T) {
+func TestCancelRecipientsForLockInfo(t *testing.T) {
 	amt := pldtypes.Uint64ToUint256(100)
-	raw, err := cancelRecipientsForLockInfoJSON("controller", amt)
-	require.NoError(t, err)
-	var parsed []*types.FungibleTransferParamEntry
-	require.NoError(t, json.Unmarshal(raw, &parsed))
+	parsed := cancelRecipientsForLockInfo("controller", amt)
 	require.Len(t, parsed, 1)
 	assert.Equal(t, "controller", parsed[0].To)
 	assert.Equal(t, amt.Int().Int64(), parsed[0].Amount.Int().Int64())
 }
 
-func TestRecipientsForLockInfoJSON(t *testing.T) {
+func TestSpendRecipientsForLockInfo(t *testing.T) {
 	amt := pldtypes.Uint64ToUint256(1)
-	raw, err := recipientsForLockInfoJSON(t.Context(), &types.CreateLockParams{
+	parsed, err := spendRecipientsForLockInfo(t.Context(), &types.CreateLockParams{
 		From: "controller",
 		Recipients: []*types.FungibleTransferParamEntry{
 			{To: "controller", Amount: amt},
 		},
 	}, "controller@node1")
 	require.NoError(t, err)
-	var parsed []*types.FungibleTransferParamEntry
-	require.NoError(t, json.Unmarshal(raw, &parsed))
 	require.Len(t, parsed, 1)
 	assert.Equal(t, "controller@node1", parsed[0].To)
 }

@@ -271,7 +271,7 @@ func ComputeZetoFungibleV1LockID(pool *pldtypes.EthAddress, publicCreateLockMsgS
 
 // CreateLock builds a domain tx for IZetoFungible_V1.createLock(from, recipients, unlockData, data).
 // from is the Paladin identity that signs the private leg; to is the spend recipient pinned in lock info (Recipients[].To).
-// unlockData is application-specific opaque bytes stored on lock info and passed through to on-chain outer data.
+// unlockData is application-specific opaque bytes, kept off-chain in the lock info state.
 func (z *ZetoHelperFungible) CreateLock(ctx context.Context, from, to string, amount int, unlockData pldtypes.HexBytes) *DomainTransactionHelper {
 	fn := types.ZetoFungibleFunctionForVariant(types.ZetoVariant_V1, types.METHOD_CREATE_LOCK)
 	emptyData := pldtypes.HexBytes{}
@@ -300,7 +300,7 @@ type SpendLockRequest struct {
 // then wraps the result for a public submission path like swap_helper.SwapHelper.Prepare → *TransactionHelper.
 // Use SpendLockRequest.From for the domain prepare signer; call SignAndSend(onChainLockSpender) for msg.sender.
 //
-// Delegate and spend recipients are taken from persisted ZetoLockInfoState (unlockData / spendData), not from this request.
+// Delegate and spend recipients are taken from persisted ZetoLockInfoState (spender / spendRecipients), not from this request.
 func (z *ZetoHelperFungible) PrepareSpendLock(ctx context.Context, tb testbed.Testbed, pld pldclient.PaladinClient, req *SpendLockRequest) *TransactionHelper {
 	require.NotNil(z.t, req)
 	require.NotEmpty(z.t, req.From, "SpendLockRequest.From is required for testbed_prepare")

@@ -129,7 +129,7 @@ type LockParams struct {
 // CreateLockParams is the Paladin domain JSON for IZetoFungible_V1.createLock (see ZetoVariant_V1 / IZetoFungible_V1.sol).
 //
 // Surface: from, recipients, unlockData, data — used for validation, proving, and off-chain lock info.
-// unlockData is application-specific opaque bytes copied into lock info and on-chain outer data; locked value is the sum of recipients' amounts.
+// unlockData is application-specific opaque bytes kept off-chain in the lock info state; locked value is the sum of recipients' amounts.
 // The prepared public transaction uses ILockableCapability.createLock on the pool (see types.LockableCapabilityCreateLockABI).
 type CreateLockParams struct {
 	From       string                        `json:"from,omitempty"`
@@ -145,7 +145,7 @@ type CreateLockParams struct {
 // ZetoSpendLockArgs from IZetoLockableCapability is ABI-encoded in spendArgs (see types.LockableCapabilitySpendLockABI).
 //
 // Wire JSON is lockId, from, and data only (matching the on-chain entrypoint). Locked coin ids, lock spender witness inputs,
-// and the spend recipient list come from persisted ZetoLockInfoState (see lockedOutputs, spendData, Spender).
+// and the spend recipient list come from persisted ZetoLockInfoState (see lockedOutputs, spendRecipients, Spender).
 type SpendLockParams struct {
 	LockId pldtypes.Bytes32 `json:"lockId"`
 	// From is the Paladin identity that spends the lock (IZetoFungible_V1); must match the transaction signer.
@@ -160,7 +160,7 @@ type SpendLockParams struct {
 // ZetoSpendLockArgs from IZetoLockableCapability is ABI-encoded in cancelArgs (see types.LockableCapabilityCancelLockABI).
 //
 // Wire JSON is lockId, from, and data only. Locked collateral and cancel return outputs come from persisted ZetoLockInfoState
-// (see lockedOutputs, cancelData, cancelOutputs, Spender).
+// (see lockedOutputs, cancelRecipients, cancelOutputs, Spender).
 type CancelLockParams struct {
 	LockId pldtypes.Bytes32  `json:"lockId"`
 	From   string            `json:"from"`

@@ -26,7 +26,6 @@ import (
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/pldmsgs"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/msgs"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/common"
-	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/fungible"
 	signercommon "github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/signer/common"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/types"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
@@ -204,29 +203,24 @@ func (z *Zeto) handleZetoLockCreatedEvent(ctx context.Context, stateQueryContext
 	return nil
 }
 
-func (z *Zeto) findLockInfo(ctx context.Context, stateQueryContext string, lockID pldtypes.Bytes32) (*types.ZetoLockInfoState, string, error) {
-	if z.lockInfoSchema == nil || lockID.IsZero() {
-		return nil, "", nil
+// spendLockInfoState marks the lock-info state spent when a lock is spent or cancelled (Noto OldLockState).
+//
+// The lock-info state's ID is the lock ID (see fungible.makeNewLockInfoState), so the spend is recorded straight from
+// the event, without looking the state up. A lookup would only see the state if it is confirmed and unspent in the DB,
+// which misses two cases: a lock created earlier in the same event batch (its confirm record from
+// handleZetoLockCreatedEvent is not written until the batch completes), and nodes that do not hold the lock-info
+// private data. As with the confirm record, every node records the spend, and core applies it to the state's
+// availability whenever the data arrives.
+func spendLockInfoState(lockID, txID pldtypes.Bytes32, res *prototk.HandleEventBatchResponse) {
+	if lockID.IsZero() {
+		return
 	}
-	return fungible.FindLockInfo(ctx, z.Callbacks, z.lockInfoSchema, stateQueryContext, lockID)
-}
-
-// spendLockInfoStateForLock consumes the off-chain lock-info row when a lock is spent or cancelled (Noto OldLockState).
-func (z *Zeto) spendLockInfoStateForLock(ctx context.Context, stateQueryContext string, lockID, txID pldtypes.Bytes32, res *prototk.HandleEventBatchResponse) error {
-	li, stateID, err := z.findLockInfo(ctx, stateQueryContext, lockID)
-	if err != nil || li == nil {
-		return err
-	}
-	res.SpentStates = append(res.SpentStates, &prototk.StateUpdate{
-		Id:            stateID,
-		TransactionId: txID.String(),
-	})
-	return nil
+	res.SpentStates = append(res.SpentStates, parseStateUpdatesFromBytes32(txID, []pldtypes.Bytes32{lockID})...)
 }
 
 // handleZetoLockSpentLikeEvent indexes ZetoLockSpent / ZetoLockCancelled.
 // Only unlocked outputs are added to the nullifier SMT; locked inputs/outputs use direct locked-UTXO semantics (no locked SMT updates here).
-func (z *Zeto) handleZetoLockSpentLikeEvent(ctx context.Context, stateQueryContext string, smtTree *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse, eventName string) error {
+func (z *Zeto) handleZetoLockSpentLikeEvent(ctx context.Context, smtTree *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse, eventName string) error {
 	var payload ZetoLockSpentLikeEvent
 	if err := json.Unmarshal([]byte(ev.DataJson), &payload); err == nil {
 		txData, decodeErr := decodeTransactionData(ctx, payload.Data)
@@ -253,9 +247,7 @@ func (z *Zeto) handleZetoLockSpentLikeEvent(ctx context.Context, stateQueryConte
 		if err := appendEventStates(ctx, res, txID, payload.LockedInputs, slices.Concat(payload.Outputs, payload.LockedOutputs)); err != nil {
 			return err
 		}
-		if err := z.spendLockInfoStateForLock(ctx, stateQueryContext, payload.LockId, txID, res); err != nil {
-			return err
-		}
+		spendLockInfoState(payload.LockId, txID, res)
 		if common.IsNullifiersToken(tokenName) {
 			// the locked outputs are not added to the nullifier SMT, because they are not spent with nullifiers
 			// but spent directly with their commitment IDs
@@ -390,29 +382,15 @@ func formatErrors(errors []string) string {
 	return msg
 }
 
-// sliceZetoTransactionDataPayload returns the sub-slice of `data` that begins with ZetoTransactionDataID_V0
-// (Paladin ZetoTransactionData_V0 envelope). ILockableCapability v0.5 lock/spend outer `data` bytes prepend
-// unlock preimage (e.g. 32-byte delegate) before this envelope, so the magic is not always at offset 0.
-func sliceZetoTransactionDataPayload(data pldtypes.HexBytes) pldtypes.HexBytes {
-	if len(data) < 4 {
-		return nil
-	}
-	magic := []byte(types.ZetoTransactionDataID_V0)
-	if len(data) >= len(magic) && bytes.HasPrefix(data, magic) {
-		return data
-	}
-	idx := bytes.Index(data, magic)
-	if idx < 0 {
-		return nil
-	}
-	return data[idx:]
-}
-
+// decodeTransactionData decodes the Paladin ZetoTransactionData_V0 envelope that the domain's Prepare puts in the
+// outer `data` of every transaction (see common.EncodeTransactionData). The envelope is always the whole of `data`,
+// starting with ZetoTransactionDataID_V0, so anything else (for example a transaction not submitted through Paladin)
+// is not Paladin transaction data, and returns nil.
 func decodeTransactionData(ctx context.Context, data pldtypes.HexBytes) (*types.ZetoTransactionData_V0, error) {
-	payload := sliceZetoTransactionDataPayload(data)
-	if len(payload) < 4 {
+	if !bytes.HasPrefix(data, types.ZetoTransactionDataID_V0) {
 		return nil, nil
 	}
+	payload := data
 
 	var dataValues types.ZetoTransactionData_V0
 	dataDecoded, err := types.ZetoTransactionDataABI_V0.DecodeABIDataCtx(ctx, payload, 4)

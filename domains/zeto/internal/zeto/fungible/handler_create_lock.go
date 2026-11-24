@@ -298,15 +298,11 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 		return nil, err
 	}
 	salt := crypto.NewSalt()
-	proposedSpendDataJSON, err := recipientsForLockInfoJSON(ctx, params, tx.Transaction.From)
+	spendRecipients, err := spendRecipientsForLockInfo(ctx, params, tx.Transaction.From)
 	if err != nil {
 		return nil, err
 	}
 	proposedCancelOutputs, err := coinHashes(ctx, proposedCancelCoins)
-	if err != nil {
-		return nil, err
-	}
-	proposedCancelDataJSON, err := cancelRecipientsForLockInfoJSON(tx.Transaction.From, &lockedTotalHex)
 	if err != nil {
 		return nil, err
 	}
@@ -315,8 +311,6 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 		lockedOutputCommitmentStrs,
 		proposedSpendCoins,
 		proposedCancelCoins,
-		proposedSpendDataJSON,
-		proposedCancelDataJSON,
 	)
 	if err != nil {
 		return nil, err
@@ -328,11 +322,13 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 		Spender:          resolvedEthAddr,
 		LockedOutputs:    lockedOutputs,
 		SpendOutputs:     proposedSpendOutputs,
-		SpendData:        append(pldtypes.HexBytes(nil), proposedSpendDataJSON...),
+		SpendData:        zetoLockOperationData,
 		SpendCommitment:  spendCommitment,
+		SpendRecipients:  spendRecipients,
 		CancelOutputs:    proposedCancelOutputs,
-		CancelData:       append(pldtypes.HexBytes(nil), proposedCancelDataJSON...),
+		CancelData:       zetoLockOperationData,
 		CancelCommitment: cancelCommitment,
+		CancelRecipients: cancelRecipientsForLockInfo(tx.Transaction.From, &lockedTotalHex),
 		UnlockData:       append(pldtypes.HexBytes(nil), params.UnlockData...),
 	}
 	lockInfoState, err := makeNewLockInfoState(ctx, h.stateSchemas.LockInfoSchema, lockInfo, []string{tx.Transaction.From})
@@ -433,7 +429,6 @@ func (h *createLockHandler) Prepare(ctx context.Context, tx *types.ParsedTransac
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorEncodeTxData, err)
 	}
-	clParams := tx.Params.(*types.CreateLockParams)
 	fnABI := types.LockableCapabilityCreateLockABI
 	var prepParams map[string]any
 	proofBytes, err := common.EncodeZetoOnchainTransferProofBytes(ctx, tx.DomainConfig.TokenName, proofRes.Proof, proofRes.PublicInputs, false)
@@ -463,10 +458,6 @@ func (h *createLockHandler) Prepare(ctx context.Context, tx *types.ParsedTransac
 	if err != nil {
 		return nil, i18n.WrapError(ctx, err, msgs.MsgErrorMarshalPrepedParams)
 	}
-	// ILockableCapability.createLock outer `data`: opaque unlockData from the request + Paladin tx metadata (events).
-	// ZetoCreateLockArgs live only in createArgs; do not duplicate them here.
-	outerData := append(pldtypes.HexBytes(nil), clParams.UnlockData...)
-	outerData = append(outerData, data...)
 	lockInfo, err := lockInfoFromOutputStates(ctx, h.stateSchemas.LockInfoSchema, req.OutputStates)
 	if err != nil {
 		return nil, err
@@ -475,7 +466,10 @@ func (h *createLockHandler) Prepare(ctx context.Context, tx *types.ParsedTransac
 		"createArgs":       pldtypes.HexBytes(createArgsBytes).HexString0xPrefix(),
 		"spendCommitment":  lockInfo.SpendCommitment.HexString0xPrefix(),
 		"cancelCommitment": lockInfo.CancelCommitment.HexString0xPrefix(),
-		"data":             pldtypes.HexBytes(outerData).HexString0xPrefix(),
+		// ILockableCapability.createLock outer `data`: only the Paladin tx metadata, which the ZetoLockCreated event
+		// handler decodes. The contract just emits it, so the request's unlockData is not sent: it is kept off-chain in
+		// the lock info state. ZetoCreateLockArgs live only in createArgs.
+		"data": pldtypes.HexBytes(data).HexString0xPrefix(),
 	}
 
 	paramsJSON, err := json.Marshal(prepParams)

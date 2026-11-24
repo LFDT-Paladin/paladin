@@ -17,6 +17,7 @@
 package fungible
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -180,11 +181,11 @@ func TestLoadLockedCoins(t *testing.T) {
 func TestRecipientsFromLockInfo(t *testing.T) {
 	ctx := t.Context()
 	lockID := pldtypes.MustParseBytes32("0x" + strings.Repeat("24", 32))
-	spendData, err := json.Marshal([]*types.FungibleTransferParamEntry{{To: "bob@node", Amount: pldtypes.Uint64ToUint256(3)}})
-	require.NoError(t, err)
-	cancelData, err := json.Marshal([]*types.FungibleTransferParamEntry{{To: "alice@node", Amount: pldtypes.Uint64ToUint256(3)}})
-	require.NoError(t, err)
-	li := &types.ZetoLockInfoState{LockID: lockID, SpendData: spendData, CancelData: cancelData}
+	li := &types.ZetoLockInfoState{
+		LockID:           lockID,
+		SpendRecipients:  []*types.FungibleTransferParamEntry{{To: "bob@node", Amount: pldtypes.Uint64ToUint256(3)}},
+		CancelRecipients: []*types.FungibleTransferParamEntry{{To: "alice@node", Amount: pldtypes.Uint64ToUint256(3)}},
+	}
 
 	got, err := recipientsFromLockInfo(ctx, li, spendLockOperation)
 	require.NoError(t, err)
@@ -202,17 +203,14 @@ func TestRecipientsFromLockInfo(t *testing.T) {
 		errContent string
 	}{
 		{spendLockOperation, &types.ZetoLockInfoState{LockID: lockID}, "PD210151"},
-		{spendLockOperation, &types.ZetoLockInfoState{LockID: lockID, SpendData: []byte("[]")}, "PD210151"},
-		{spendLockOperation, &types.ZetoLockInfoState{LockID: lockID, SpendData: []byte("not-json")}, "invalid spendData"},
+		{spendLockOperation, &types.ZetoLockInfoState{LockID: lockID, SpendRecipients: []*types.FungibleTransferParamEntry{}}, "PD210151"},
 		{cancelLockOperation, &types.ZetoLockInfoState{LockID: lockID}, "PD210154"},
-		{cancelLockOperation, &types.ZetoLockInfoState{LockID: lockID, CancelData: []byte("[]")}, "PD210154"},
-		{cancelLockOperation, &types.ZetoLockInfoState{LockID: lockID, CancelData: []byte("not-json")}, "invalid cancelData"},
+		{cancelLockOperation, &types.ZetoLockInfoState{LockID: lockID, CancelRecipients: []*types.FungibleTransferParamEntry{}}, "PD210154"},
 	} {
 		_, err := recipientsFromLockInfo(ctx, tc.li, tc.op)
 		require.ErrorContains(t, err, tc.errContent)
 	}
 }
-
 func TestPinnedOutputStatesForNullifiers(t *testing.T) {
 	ctx := t.Context()
 	coin, err := makeCoin(testCoinStateJSON(false))
@@ -349,36 +347,36 @@ var (
 )
 
 type testUnlockOp struct {
-	name             string
-	op               *unlockOperation
-	outputID         string
-	recipient        string
-	setOutputs       func(li *types.ZetoLockInfoState, outputs []pldtypes.HexUint256)
-	setData          func(li *types.ZetoLockInfoState, data pldtypes.HexBytes)
-	emptyOutputsCode string
-	missingDataCode  string
+	name                  string
+	op                    *unlockOperation
+	outputID              string
+	recipient             string
+	setOutputs            func(li *types.ZetoLockInfoState, outputs []pldtypes.HexUint256)
+	setRecipients         func(li *types.ZetoLockInfoState, recipients []*types.FungibleTransferParamEntry)
+	emptyOutputsCode      string
+	missingRecipientsCode string
 }
 
 var testUnlockOps = []testUnlockOp{
 	{
-		name:             "spend",
-		op:               spendLockOperation,
-		outputID:         testUnlockSpendID,
-		recipient:        "recipient@node",
-		setOutputs:       func(li *types.ZetoLockInfoState, outputs []pldtypes.HexUint256) { li.SpendOutputs = outputs },
-		setData:          func(li *types.ZetoLockInfoState, data pldtypes.HexBytes) { li.SpendData = data },
-		emptyOutputsCode: "PD210152",
-		missingDataCode:  "PD210151",
+		name:                  "spend",
+		op:                    spendLockOperation,
+		outputID:              testUnlockSpendID,
+		recipient:             "recipient@node",
+		setOutputs:            func(li *types.ZetoLockInfoState, outputs []pldtypes.HexUint256) { li.SpendOutputs = outputs },
+		setRecipients:         func(li *types.ZetoLockInfoState, r []*types.FungibleTransferParamEntry) { li.SpendRecipients = r },
+		emptyOutputsCode:      "PD210152",
+		missingRecipientsCode: "PD210151",
 	},
 	{
-		name:             "cancel",
-		op:               cancelLockOperation,
-		outputID:         testUnlockCancelID,
-		recipient:        "spender@node",
-		setOutputs:       func(li *types.ZetoLockInfoState, outputs []pldtypes.HexUint256) { li.CancelOutputs = outputs },
-		setData:          func(li *types.ZetoLockInfoState, data pldtypes.HexBytes) { li.CancelData = data },
-		emptyOutputsCode: "PD210155",
-		missingDataCode:  "PD210154",
+		name:                  "cancel",
+		op:                    cancelLockOperation,
+		outputID:              testUnlockCancelID,
+		recipient:             "spender@node",
+		setOutputs:            func(li *types.ZetoLockInfoState, outputs []pldtypes.HexUint256) { li.CancelOutputs = outputs },
+		setRecipients:         func(li *types.ZetoLockInfoState, r []*types.FungibleTransferParamEntry) { li.CancelRecipients = r },
+		emptyOutputsCode:      "PD210155",
+		missingRecipientsCode: "PD210154",
 	},
 }
 
@@ -537,7 +535,7 @@ func TestUnlockAssemble_OperationErrors(t *testing.T) {
 			}{
 				{"invalid output id", func(li *types.ZetoLockInfoState) { tc.setOutputs(li, testCommitments(overflowCommitment)) }, "PD020027"},
 				{"empty outputs", func(li *types.ZetoLockInfoState) { tc.setOutputs(li, nil) }, tc.emptyOutputsCode},
-				{"missing data", func(li *types.ZetoLockInfoState) { tc.setData(li, nil) }, tc.missingDataCode},
+				{"missing recipients", func(li *types.ZetoLockInfoState) { tc.setRecipients(li, nil) }, tc.missingRecipientsCode},
 			} {
 				t.Run(ec.name, func(t *testing.T) {
 					li := testUnlockLockInfo(t)
@@ -680,6 +678,12 @@ func TestUnlockPrepare_V1EncodesOperationArgs(t *testing.T) {
 			j, err := decoded.Children[0].JSON()
 			require.NoError(t, err)
 			assert.Contains(t, string(j), `"data":"`+hex.EncodeToString(tc.op.data(li))+`"`)
+
+			// the args are public calldata: the commitment preimage data is empty, and the recipients, kept off-chain
+			// in the lock info, do not appear in them
+			assert.Empty(t, tc.op.data(li))
+			assert.False(t, bytes.Contains(pldtypes.MustParseHexBytes(argsHex), []byte(tc.recipient)),
+				"%s must not carry the recipient %s", tc.op.argsParam, tc.recipient)
 		})
 	}
 }
@@ -852,23 +856,23 @@ func mockLockAssembleCallbacks(lockInfoJSON string, coinsByID map[string]string)
 
 func testLockInfoForAssemble(t *testing.T, lockID pldtypes.Bytes32, lockedID, spendID string, amount uint64) *types.ZetoLockInfoState {
 	t.Helper()
-	spendData, err := recipientsForLockInfoJSON(t.Context(), &types.CreateLockParams{
+	spendRecipients, err := spendRecipientsForLockInfo(t.Context(), &types.CreateLockParams{
 		From: "spender@node",
 		Recipients: []*types.FungibleTransferParamEntry{
 			{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(amount)},
 		},
 	}, "spender@node")
 	require.NoError(t, err)
-	cancelData, err := cancelRecipientsForLockInfoJSON("spender@node", pldtypes.Uint64ToUint256(amount))
-	require.NoError(t, err)
 	return &types.ZetoLockInfoState{
-		LockID:        lockID,
-		Spender:       pldtypes.MustEthAddress("0x74e71b05854ee819cb9397be01c82570a178d019"),
-		LockedOutputs: testCommitments(lockedID),
-		SpendOutputs:  testCommitments(spendID),
-		SpendData:     spendData,
-		CancelData:    cancelData,
-		CancelOutputs: testCommitments(spendID),
+		LockID:           lockID,
+		Spender:          pldtypes.MustEthAddress("0x74e71b05854ee819cb9397be01c82570a178d019"),
+		LockedOutputs:    testCommitments(lockedID),
+		SpendOutputs:     testCommitments(spendID),
+		SpendData:        zetoLockOperationData,
+		SpendRecipients:  spendRecipients,
+		CancelData:       zetoLockOperationData,
+		CancelRecipients: cancelRecipientsForLockInfo("spender@node", pldtypes.Uint64ToUint256(amount)),
+		CancelOutputs:    testCommitments(spendID),
 	}
 }
 

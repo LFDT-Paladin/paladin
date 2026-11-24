@@ -226,7 +226,10 @@ func TestCreateLockPrepare_EncodesCreateArgs(t *testing.T) {
 	assert.NotEmpty(t, params["createArgs"])
 	assert.NotEmpty(t, params["spendCommitment"])
 	assert.NotEmpty(t, params["cancelCommitment"])
-	_ = common.GetInputSize(1)
+	// the outer data is only the Paladin tx metadata: the request's unlockData stays off-chain, in the lock info
+	envelope, err := common.EncodeTransactionData(ctx, req.Transaction, nil)
+	require.NoError(t, err)
+	assert.Equal(t, envelope.HexString0xPrefix(), params["data"])
 }
 
 func TestCreateLockPrepare_BadOutputCoinJSON(t *testing.T) {

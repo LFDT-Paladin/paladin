@@ -668,9 +668,9 @@ func (z *Zeto) HandleEventBatch(ctx context.Context, req *prototk.HandleEventBat
 		case z.eventsV1.zetoLockCreated:
 			err = z.handleZetoLockCreatedEvent(ctx, req.StateQueryContext, smtForStates, ev, domainConfig.TokenName, &res)
 		case z.eventsV1.zetoLockSpent:
-			err = z.handleZetoLockSpentLikeEvent(ctx, req.StateQueryContext, smtForStates, ev, domainConfig.TokenName, &res, "ZetoLockSpent")
+			err = z.handleZetoLockSpentLikeEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res, "ZetoLockSpent")
 		case z.eventsV1.zetoLockCancelled:
-			err = z.handleZetoLockSpentLikeEvent(ctx, req.StateQueryContext, smtForStates, ev, domainConfig.TokenName, &res, "ZetoLockCancelled")
+			err = z.handleZetoLockSpentLikeEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res, "ZetoLockCancelled")
 		case z.events.identityRegistered, z.eventsV1.identityRegistered:
 			err = z.handleIdentityRegisteredEvent(ctx, smtForKyc, ev, domainConfig.TokenName, &res)
 		}

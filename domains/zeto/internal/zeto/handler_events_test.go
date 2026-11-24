@@ -16,6 +16,7 @@
 package zeto
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,24 +66,27 @@ func TestEncodeDecode(t *testing.T) {
 	assert.Equal(t, "0x30e43028afbb41d6887444f4c2b4ed6d00000000000000000000000000000000", decodedData.TransactionID.String())
 }
 
-func TestDecodeTransactionData_EmbeddedAfterUnlockPrefix(t *testing.T) {
+// The envelope is only recognised at the start of `data`. The magic is just 4 bytes (0x00010000), which turns up
+// readily inside other data (here: an ABI-encoded uint256 256 followed by a word starting with a zero byte), so
+// data that does not start with it is not decoded, rather than searched for a match.
+func TestDecodeTransactionData_OnlyAtStart(t *testing.T) {
 	ctx := context.Background()
 	inner, err := common.EncodeTransactionData(ctx, &prototk.TransactionSpecification{
 		TransactionId: "0x30e43028afbb41d6887444f4c2b4ed6d00000000000000000000000000000000",
 	}, nil)
 	require.NoError(t, err)
-	// v0.5 lockable createLock/spendLock outer `data`: unlock preimage (e.g. 32-byte delegate word) then ZetoTransactionData_V0.
-	prefix := make([]byte, 32)
-	for i := range prefix {
-		prefix[i] = 0xab
-	}
-	combined := append(append(pldtypes.HexBytes(nil), prefix...), inner...)
-	decoded, err := decodeTransactionData(ctx, combined)
+	prefix := pldtypes.MustParseHexBytes("0x" + strings.Repeat("00", 30) + "0100" + strings.Repeat("00", 31) + "01")
+	require.True(t, bytes.Contains(prefix, types.ZetoTransactionDataID_V0), "the prefix contains the magic bytes")
+
+	decoded, err := decodeTransactionData(ctx, append(append(pldtypes.HexBytes(nil), prefix...), inner...))
+	require.NoError(t, err)
+	assert.Nil(t, decoded)
+
+	decoded, err = decodeTransactionData(ctx, inner)
 	require.NoError(t, err)
 	require.NotNil(t, decoded)
 	assert.Equal(t, "0x30e43028afbb41d6887444f4c2b4ed6d00000000000000000000000000000000", decoded.TransactionID.String())
 }
-
 func TestHandleMintEvent(t *testing.T) {
 	ctx := context.Background()
 	z, testCallbacks := newTestZeto()
@@ -525,7 +529,7 @@ func TestEventHandlersRejectStateOutside256Bits(t *testing.T) {
 			return z.handleZetoLockCreatedEvent(ctx, "ctx", nil, ev, "Zeto_Anon", res)
 		}},
 		{"lockSpent", map[string]any{"txId": txID, "lockId": lockID, "lockedInputs": []string{tooWide}, "outputs": []string{valid}}, func(ev *prototk.OnChainEvent, res *prototk.HandleEventBatchResponse) error {
-			return z.handleZetoLockSpentLikeEvent(ctx, "ctx", nil, ev, "Zeto_Anon", res, "ZetoLockSpent")
+			return z.handleZetoLockSpentLikeEvent(ctx, nil, ev, "Zeto_Anon", res, "ZetoLockSpent")
 		}},
 	}
 	for _, h := range handlers {
@@ -735,9 +739,9 @@ func TestHandleZetoLockSpentLikeEvent(t *testing.T) {
 	data, _ := json.Marshal(payload)
 	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockSpent}
 	res := &prototk.HandleEventBatchResponse{}
-	err = z.handleZetoLockSpentLikeEvent(ctx, "ctx", smtSpec1, ev, "Zeto_AnonNullifier", res, "ZetoLockSpent")
+	err = z.handleZetoLockSpentLikeEvent(ctx, smtSpec1, ev, "Zeto_AnonNullifier", res, "ZetoLockSpent")
 	require.NoError(t, err)
-	require.Len(t, res.SpentStates, 1)
+	require.Len(t, res.SpentStates, 2, "the locked input and the lock-info state")
 	require.Len(t, res.ConfirmedStates, 2)
 	newStates, err := storage1.GetNewStates(ctx)
 	require.NoError(t, err)
@@ -750,9 +754,9 @@ func TestHandleZetoLockSpentLikeEvent(t *testing.T) {
 
 	ev.SoliditySignature = z.eventsV1.zetoLockCancelled
 	res = &prototk.HandleEventBatchResponse{}
-	err = z.handleZetoLockSpentLikeEvent(ctx, "ctx", smtSpec3, ev, "Zeto_AnonNullifier", res, "ZetoLockCancelled")
+	err = z.handleZetoLockSpentLikeEvent(ctx, smtSpec3, ev, "Zeto_AnonNullifier", res, "ZetoLockCancelled")
 	require.NoError(t, err)
-	require.Len(t, res.SpentStates, 1)
+	require.Len(t, res.SpentStates, 2, "the locked input and the lock-info state")
 	require.Len(t, res.ConfirmedStates, 2)
 	newStates3, err := storage3.GetNewStates(ctx)
 	require.NoError(t, err)
@@ -786,46 +790,14 @@ func TestHandleZetoLockSpentLikeEvent_EmptyOuterDataStillFinalizesSpend(t *testi
 	require.NoError(t, err)
 	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockSpent}
 	res := &prototk.HandleEventBatchResponse{}
-	err = z.handleZetoLockSpentLikeEvent(ctx, "ctx", smtSpec, ev, "Zeto_AnonNullifier", res, "ZetoLockSpent")
+	err = z.handleZetoLockSpentLikeEvent(ctx, smtSpec, ev, "Zeto_AnonNullifier", res, "ZetoLockSpent")
 	require.NoError(t, err)
 	require.Len(t, res.TransactionsComplete, 1, "must complete tx so prepared states reconcile")
-	require.Len(t, res.SpentStates, 1)
+	require.Len(t, res.SpentStates, 2, "the locked input and the lock-info state")
 	require.Len(t, res.ConfirmedStates, 1)
 	newStates, err := storage.GetNewStates(ctx)
 	require.NoError(t, err)
 	require.NotEmpty(t, newStates, "unlocked outputs must still update nullifier SMT when outer data is empty")
-}
-
-func TestHandleZetoLockSpentLikeEvent_LoadLockInfoError(t *testing.T) {
-	ctx := context.Background()
-	z, cb := newTestZeto()
-	z.lockInfoSchema = &prototk.StateSchema{Id: "lock_info"}
-	cb.MockFindAvailableStates = func(ctx context.Context, req *prototk.FindAvailableStatesRequest) (*prototk.FindAvailableStatesResponse, error) {
-		if req.SchemaId == "lock_info" {
-			return nil, errors.New("lock info query failed")
-		}
-		return &prototk.FindAvailableStatesResponse{}, nil
-	}
-	storage := smt.NewStatesStorage(cb, "t-err", "ctx", "merkle_tree_root", "merkle_tree_node", signercommon.GetHasher(), false)
-	tree, err := zetosmt.NewSmt(ctx, storage, zetosmt.SMT_HEIGHT_UTXO)
-	require.NoError(t, err)
-	smtSpec := &common.MerkleTreeSpec{MerkleTreeSpec: smt.MerkleTreeSpec{Tree: tree, Storage: storage}}
-	payload := map[string]any{
-		"txId":          "0xaabb000000000000000000000000000000000000000000000000000000000001",
-		"lockId":        "0xccdd000000000000000000000000000000000000000000000000000000000002",
-		"spender":       "0x74e71b05854ee819cb9397be01c82570a178d019",
-		"lockedInputs":  []string{"300"},
-		"lockedOutputs": []string{},
-		"outputs":       []string{"7980718117603030807695495350922077879582656644717071592146865497574198464253"},
-		"proof":         "0x",
-		"data":          "0x",
-	}
-	data, err := json.Marshal(payload)
-	require.NoError(t, err)
-	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockSpent}
-	res := &prototk.HandleEventBatchResponse{}
-	err = z.handleZetoLockSpentLikeEvent(ctx, "ctx", smtSpec, ev, "Zeto_AnonNullifier", res, "ZetoLockSpent")
-	require.Error(t, err)
 }
 
 func TestHandleZetoLockSpentLikeEvent_ZeroTxIDSkips(t *testing.T) {
@@ -845,44 +817,14 @@ func TestHandleZetoLockSpentLikeEvent_ZeroTxIDSkips(t *testing.T) {
 	require.NoError(t, err)
 	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockSpent}
 	res := &prototk.HandleEventBatchResponse{}
-	err = z.handleZetoLockSpentLikeEvent(ctx, "ctx", nil, ev, "Zeto_Anon", res, "ZetoLockSpent")
+	err = z.handleZetoLockSpentLikeEvent(ctx, nil, ev, "Zeto_Anon", res, "ZetoLockSpent")
 	require.NoError(t, err)
 	assert.Empty(t, res.TransactionsComplete)
 }
 
-func TestFindLockInfo_NilSchema(t *testing.T) {
-	ctx := t.Context()
-	z, _ := newTestZeto()
-	lockID := pldtypes.MustParseBytes32("0xccdd000000000000000000000000000000000000000000000000000000000002")
-	li, _, err := z.findLockInfo(ctx, "ctx", lockID)
-	require.NoError(t, err)
-	assert.Nil(t, li)
-}
-
-func TestFindLockInfo(t *testing.T) {
-	ctx := t.Context()
-	z, cb := newTestZeto()
-	z.lockInfoSchema = &prototk.StateSchema{Id: "lock_info"}
-	lockID := pldtypes.MustParseBytes32("0xccdd000000000000000000000000000000000000000000000000000000000002")
-	li := &types.ZetoLockInfoState{LockID: lockID, SpendOutputs: []pldtypes.HexUint256{*pldtypes.MustParseHexUint256("0x0d7b11e7bb9f808761aba8e35b8c57839d8c17b2479f7a89b88f5dfa58d0df13")}}
-	raw, err := json.Marshal(li)
-	require.NoError(t, err)
-	cb.MockFindAvailableStates = func(ctx context.Context, req *prototk.FindAvailableStatesRequest) (*prototk.FindAvailableStatesResponse, error) {
-		if req.SchemaId == "lock_info" {
-			return &prototk.FindAvailableStatesResponse{
-				States: []*prototk.StoredState{{Id: lockID.HexString0xPrefix(), DataJson: string(raw)}},
-			}, nil
-		}
-		return &prototk.FindAvailableStatesResponse{}, nil
-	}
-	got, stateID, err := z.findLockInfo(ctx, "ctx", lockID)
-	require.NoError(t, err)
-	require.NotNil(t, got)
-	assert.Equal(t, lockID, got.LockID)
-	assert.Equal(t, lockID.HexString0xPrefix(), stateID)
-}
-
-func TestHandleZetoLockSpentLikeEvent_WithLockInfo(t *testing.T) {
+// The lock-info state is spent by its ID (the lock ID) straight from the event, with no state query, so the spend is
+// recorded even on a node that does not hold the lock-info private data.
+func TestHandleZetoLockSpentLikeEvent_SpendsLockInfoWithoutLookup(t *testing.T) {
 	lockID := pldtypes.MustParseBytes32("0xccdd000000000000000000000000000000000000000000000000000000000002")
 	spendOut := "0x0d7b11e7bb9f808761aba8e35b8c57839d8c17b2479f7a89b88f5dfa58d0df13"
 	cancelOut := "0x1e8c22f8cc0f919872cb9f46c9d68940ae9d28c3580f8b9ac99f6efb69e1ef24"
@@ -896,17 +838,9 @@ func TestHandleZetoLockSpentLikeEvent_WithLockInfo(t *testing.T) {
 	} {
 		t.Run(tc.eventName, func(t *testing.T) {
 			z, cb := newTestZeto()
-			z.lockInfoSchema = &prototk.StateSchema{Id: "lock_info"}
-			li := &types.ZetoLockInfoState{LockID: lockID, SpendOutputs: []pldtypes.HexUint256{*pldtypes.MustParseHexUint256(spendOut)}, CancelOutputs: []pldtypes.HexUint256{*pldtypes.MustParseHexUint256(cancelOut)}}
-			raw, err := json.Marshal(li)
-			require.NoError(t, err)
 			cb.MockFindAvailableStates = func(ctx context.Context, req *prototk.FindAvailableStatesRequest) (*prototk.FindAvailableStatesResponse, error) {
-				if req.SchemaId == "lock_info" {
-					return &prototk.FindAvailableStatesResponse{
-						States: []*prototk.StoredState{{Id: lockID.HexString0xPrefix(), DataJson: string(raw)}},
-					}, nil
-				}
-				return &prototk.FindAvailableStatesResponse{}, nil
+				t.Fatalf("unexpected state query for schema %s", req.SchemaId)
+				return nil, nil
 			}
 			data, err := json.Marshal(map[string]any{
 				"txId":          "0xaabb000000000000000000000000000000000000000000000000000000000001",
@@ -921,7 +855,7 @@ func TestHandleZetoLockSpentLikeEvent_WithLockInfo(t *testing.T) {
 			require.NoError(t, err)
 			ev := &prototk.OnChainEvent{DataJson: string(data)}
 			res := &prototk.HandleEventBatchResponse{}
-			err = z.handleZetoLockSpentLikeEvent(t.Context(), "ctx", nil, ev, "Zeto_Anon", res, tc.eventName)
+			err = z.handleZetoLockSpentLikeEvent(t.Context(), nil, ev, "Zeto_Anon", res, tc.eventName)
 			require.NoError(t, err)
 
 			confirmed := make([]string, 0, len(res.ConfirmedStates))
@@ -933,32 +867,22 @@ func TestHandleZetoLockSpentLikeEvent_WithLockInfo(t *testing.T) {
 			for _, s := range res.SpentStates {
 				spent = append(spent, s.Id)
 			}
-			assert.Contains(t, spent, lockID.HexString0xPrefix())
+			assert.Equal(t, []string{"0x000000000000000000000000000000000000000000000000000000000000012c", lockID.String()}, spent,
+				"the locked input, then the lock-info state")
 		})
 	}
 }
 
-func TestSpendLockInfoStateForLock(t *testing.T) {
-	ctx := context.Background()
-	z, cb := newTestZeto()
-	z.lockInfoSchema = &prototk.StateSchema{Id: "lock_info"}
+func TestSpendLockInfoState(t *testing.T) {
 	lockID := pldtypes.MustParseBytes32("0xccdd000000000000000000000000000000000000000000000000000000000002")
-	li := &types.ZetoLockInfoState{LockID: lockID}
-	raw, err := json.Marshal(li)
-	require.NoError(t, err)
-	stateID := lockID.HexString0xPrefix()
-	cb.MockFindAvailableStates = func(ctx context.Context, req *prototk.FindAvailableStatesRequest) (*prototk.FindAvailableStatesResponse, error) {
-		if req.SchemaId == "lock_info" {
-			return &prototk.FindAvailableStatesResponse{
-				States: []*prototk.StoredState{{Id: stateID, DataJson: string(raw)}},
-			}, nil
-		}
-		return &prototk.FindAvailableStatesResponse{}, nil
-	}
 	txID := pldtypes.RandBytes32()
 	res := &prototk.HandleEventBatchResponse{}
-	err = z.spendLockInfoStateForLock(ctx, "ctx", lockID, txID, res)
-	require.NoError(t, err)
+	spendLockInfoState(lockID, txID, res)
 	require.Len(t, res.SpentStates, 1)
-	assert.Equal(t, stateID, res.SpentStates[0].Id)
+	assert.Equal(t, lockID.String(), res.SpentStates[0].Id)
+	assert.Equal(t, txID.String(), res.SpentStates[0].TransactionId)
+
+	res = &prototk.HandleEventBatchResponse{}
+	spendLockInfoState(pldtypes.Bytes32{}, txID, res)
+	assert.Empty(t, res.SpentStates, "no lock, no lock-info state to spend")
 }

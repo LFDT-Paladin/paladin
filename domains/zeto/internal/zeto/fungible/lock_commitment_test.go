@@ -66,29 +66,30 @@ func TestComputeCreateLockCommitments(t *testing.T) {
 	ctx := context.Background()
 	coin, err := makeCoin(testCoinStateJSON(false))
 	require.NoError(t, err)
-	spendData, err := recipientsForLockInfoJSON(t.Context(), &types.CreateLockParams{
-		From: "controller@node",
-		Recipients: []*types.FungibleTransferParamEntry{
-			{To: "alice@node", Amount: pldtypes.Uint64ToUint256(1)},
-		},
-	}, "controller@node")
-	require.NoError(t, err)
-	cancelData, err := cancelRecipientsForLockInfoJSON("controller@node", pldtypes.Uint64ToUint256(1))
-	require.NoError(t, err)
-
-	spendC, cancelC, err := computeCreateLockCommitments(ctx, []string{"0xaa"}, []*types.ZetoCoin{coin}, []*types.ZetoCoin{coin}, spendData, cancelData)
+	spendC, cancelC, err := computeCreateLockCommitments(ctx, []string{"0xaa"}, []*types.ZetoCoin{coin}, []*types.ZetoCoin{coin})
 	require.NoError(t, err)
 	assert.False(t, spendC.IsZero())
 	assert.False(t, cancelC.IsZero())
 	assert.NotEqual(t, spendC, cancelC)
 
+	// The preimage `data` is empty: spendLock/cancelLock publish it in the clear as ZetoSpendLockArgs.data, so it must
+	// never carry the recipients
+	outputs, err := utxosFromCoins(ctx, []*types.ZetoCoin{coin}, 2)
+	require.NoError(t, err)
+	expectedSpend, err := types.ComputeZetoSpendCommitment(ctx, []string{"0xaa"}, []string{}, trimZeroUtxos(outputs), []byte{})
+	require.NoError(t, err)
+	assert.Equal(t, expectedSpend, spendC)
+	expectedCancel, err := types.ComputeZetoCancelCommitment(ctx, []string{"0xaa"}, []string{}, trimZeroUtxos(outputs), []byte{})
+	require.NoError(t, err)
+	assert.Equal(t, expectedCancel, cancelC)
+
 	badCoin := &types.ZetoCoin{Owner: pldtypes.MustParseHexBytes("0x1234")}
-	_, _, err = computeCreateLockCommitments(ctx, []string{"0xaa"}, []*types.ZetoCoin{badCoin}, []*types.ZetoCoin{coin}, spendData, cancelData)
+	_, _, err = computeCreateLockCommitments(ctx, []string{"0xaa"}, []*types.ZetoCoin{badCoin}, []*types.ZetoCoin{coin})
 	require.Error(t, err)
 
-	_, _, err = computeCreateLockCommitments(ctx, []string{"0xaa"}, []*types.ZetoCoin{coin}, []*types.ZetoCoin{badCoin}, spendData, cancelData)
+	_, _, err = computeCreateLockCommitments(ctx, []string{"0xaa"}, []*types.ZetoCoin{coin}, []*types.ZetoCoin{badCoin})
 	require.Error(t, err)
 
-	_, _, err = computeCreateLockCommitments(ctx, []string{"0", "0xaa"}, []*types.ZetoCoin{coin}, []*types.ZetoCoin{coin}, spendData, cancelData)
+	_, _, err = computeCreateLockCommitments(ctx, []string{"0", "0xaa"}, []*types.ZetoCoin{coin}, []*types.ZetoCoin{coin})
 	require.NoError(t, err)
 }

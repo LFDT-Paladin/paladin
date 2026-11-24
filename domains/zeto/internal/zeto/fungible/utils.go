@@ -542,26 +542,18 @@ func qualifiedRecipients(ctx context.Context, recipients []*types.FungibleTransf
 	return out, nil
 }
 
-// cancelRecipientsForLockInfoJSON returns the single owner return entry for cancelLock (locked collateral total).
-func cancelRecipientsForLockInfoJSON(owner string, lockedTotal *pldtypes.HexUint256) ([]byte, error) {
-	entry := &types.FungibleTransferParamEntry{
-		To:     owner,
-		Amount: lockedTotal,
-	}
-	return json.Marshal([]*types.FungibleTransferParamEntry{entry})
+// cancelRecipientsForLockInfo returns the single owner return entry for cancelLock (locked collateral total).
+func cancelRecipientsForLockInfo(owner string, lockedTotal *pldtypes.HexUint256) []*types.FungibleTransferParamEntry {
+	return []*types.FungibleTransferParamEntry{{To: owner, Amount: lockedTotal}}
 }
 
-// recipientsForLockInfoJSON returns createLock recipients with Paladin To lookups fully qualified (see
+// spendRecipientsForLockInfo returns createLock recipients with Paladin To lookups fully qualified (see
 // qualifiedRecipients), so spendLock assemble can resolve BJJ verifiers from Init.
-func recipientsForLockInfoJSON(ctx context.Context, params *types.CreateLockParams, txFrom string) ([]byte, error) {
+func spendRecipientsForLockInfo(ctx context.Context, params *types.CreateLockParams, txFrom string) ([]*types.FungibleTransferParamEntry, error) {
 	if params == nil {
-		return json.Marshal([]*types.FungibleTransferParamEntry{})
+		return []*types.FungibleTransferParamEntry{}, nil
 	}
-	recipients, err := qualifiedRecipients(ctx, params.Recipients, txFrom)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(recipients)
+	return qualifiedRecipients(ctx, params.Recipients, txFrom)
 }
 
 func marshalTokenSecrets(input, output []uint64) ([]byte, error) {

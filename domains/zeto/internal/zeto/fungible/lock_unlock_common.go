@@ -71,33 +71,33 @@ type zetoSpendLockArgsWireJSON struct {
 
 // unlockOperation selects which of the two outcomes pinned in the lock info at createLock a transaction carries out
 type unlockOperation struct {
-	outputs           func(li *types.ZetoLockInfoState) []pldtypes.HexUint256
-	data              func(li *types.ZetoLockInfoState) pldtypes.HexBytes
-	dataName          string
-	emptyOutputsError i18n.ErrorMessageKey
-	missingDataError  i18n.ErrorMessageKey
-	functionABI       *abi.Entry
-	argsParam         string
+	outputs                func(li *types.ZetoLockInfoState) []pldtypes.HexUint256
+	recipients             func(li *types.ZetoLockInfoState) []*types.FungibleTransferParamEntry
+	data                   func(li *types.ZetoLockInfoState) pldtypes.HexBytes
+	emptyOutputsError      i18n.ErrorMessageKey
+	missingRecipientsError i18n.ErrorMessageKey
+	functionABI            *abi.Entry
+	argsParam              string
 }
 
 var spendLockOperation = &unlockOperation{
-	outputs:           func(li *types.ZetoLockInfoState) []pldtypes.HexUint256 { return li.SpendOutputs },
-	data:              func(li *types.ZetoLockInfoState) pldtypes.HexBytes { return li.SpendData },
-	dataName:          "spendData",
-	emptyOutputsError: msgs.MsgErrorLockInfoEmptySpendOutputs,
-	missingDataError:  msgs.MsgErrorLockInfoMissingSpendData,
-	functionABI:       types.LockableCapabilitySpendLockABI,
-	argsParam:         "spendArgs",
+	outputs:                func(li *types.ZetoLockInfoState) []pldtypes.HexUint256 { return li.SpendOutputs },
+	recipients:             func(li *types.ZetoLockInfoState) []*types.FungibleTransferParamEntry { return li.SpendRecipients },
+	data:                   func(li *types.ZetoLockInfoState) pldtypes.HexBytes { return li.SpendData },
+	emptyOutputsError:      msgs.MsgErrorLockInfoEmptySpendOutputs,
+	missingRecipientsError: msgs.MsgErrorLockInfoMissingSpendRecipients,
+	functionABI:            types.LockableCapabilitySpendLockABI,
+	argsParam:              "spendArgs",
 }
 
 var cancelLockOperation = &unlockOperation{
-	outputs:           func(li *types.ZetoLockInfoState) []pldtypes.HexUint256 { return li.CancelOutputs },
-	data:              func(li *types.ZetoLockInfoState) pldtypes.HexBytes { return li.CancelData },
-	dataName:          "cancelData",
-	emptyOutputsError: msgs.MsgErrorLockInfoEmptyCancelOutputs,
-	missingDataError:  msgs.MsgErrorLockInfoMissingCancelData,
-	functionABI:       types.LockableCapabilityCancelLockABI,
-	argsParam:         "cancelArgs",
+	outputs:                func(li *types.ZetoLockInfoState) []pldtypes.HexUint256 { return li.CancelOutputs },
+	recipients:             func(li *types.ZetoLockInfoState) []*types.FungibleTransferParamEntry { return li.CancelRecipients },
+	data:                   func(li *types.ZetoLockInfoState) pldtypes.HexBytes { return li.CancelData },
+	emptyOutputsError:      msgs.MsgErrorLockInfoEmptyCancelOutputs,
+	missingRecipientsError: msgs.MsgErrorLockInfoMissingCancelRecipients,
+	functionABI:            types.LockableCapabilityCancelLockABI,
+	argsParam:              "cancelArgs",
 }
 
 type pinnedOutputLoad struct {
@@ -158,20 +158,13 @@ func pinnedOutputStatesForNullifiers(ctx context.Context, coinSchema *prototk.St
 	return out, nil
 }
 
-// recipientsFromLockInfo parses spendData/cancelData JSON pinned at createLock.
+// recipientsFromLockInfo returns the spend or cancel recipients pinned in the lock info at createLock.
 func recipientsFromLockInfo(ctx context.Context, li *types.ZetoLockInfoState, op *unlockOperation) ([]*types.FungibleTransferParamEntry, error) {
-	data := op.data(li)
-	if len(data) == 0 {
-		return nil, i18n.NewError(ctx, op.missingDataError, li.LockID.HexString0xPrefix())
+	recipients := op.recipients(li)
+	if len(recipients) == 0 {
+		return nil, i18n.NewError(ctx, op.missingRecipientsError, li.LockID.HexString0xPrefix())
 	}
-	var parsed []*types.FungibleTransferParamEntry
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return nil, i18n.NewError(ctx, msgs.MsgErrorValidateFuncParams, "invalid "+op.dataName+" (recipients JSON) in lock info")
-	}
-	if len(parsed) == 0 {
-		return nil, i18n.NewError(ctx, op.missingDataError, li.LockID.HexString0xPrefix())
-	}
-	return parsed, nil
+	return recipients, nil
 }
 
 func validateLockUnlockParams(ctx context.Context, lockID pldtypes.Bytes32, from string) error {
@@ -421,13 +414,15 @@ func (h *unlockCommon) prepare(ctx context.Context, tx *types.ParsedTransaction,
 		if err != nil {
 			return nil, i18n.WrapError(ctx, err, msgs.MsgErrorParseTxId)
 		}
-		// Inner tuple `data` is the commitment preimage (SpendData/CancelData); outer `data` carries Paladin tx metadata.
+		// Inner tuple `data` is the commitment preimage (SpendData/CancelData, always empty: see zetoLockOperationData);
+		// outer `data` carries Paladin tx metadata.
 		argsWire := zetoSpendLockArgsWireJSON{
 			TxID:          txID32.HexString0xPrefix(),
 			LockedOutputs: zetoSpendLockEmptyLockedOutputs,
 			Outputs:       outputs,
 			Proof:         pldtypes.HexBytes(proofBytes).HexString0xPrefix(),
-			// Inner ZetoSpendLockArgs.data must match the spendCommitment/cancelCommitment preimage (SpendData/CancelData) pinned at createLock.
+			// Inner ZetoSpendLockArgs.data must match the spendCommitment/cancelCommitment preimage (SpendData/CancelData)
+			// pinned at createLock. It is sent in the clear, which is why it is empty and the recipients are kept elsewhere.
 			Data: op.data(li).HexString0xPrefix(),
 		}
 		argsJSON, err := json.Marshal([]any{argsWire})

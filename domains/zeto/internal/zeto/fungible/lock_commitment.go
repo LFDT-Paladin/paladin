@@ -32,13 +32,18 @@ import (
 // v0.5 fungible pools (locked collateral is read from lock storage; args.lockedOutputs is empty).
 var zetoSpendLockEmptyLockedOutputs = []string{}
 
+// zetoLockOperationData is the `data` in the spend and cancel commitment preimages, i.e. ZetoSpendLockArgs.data, which
+// spendLock / cancelLock send in the clear so the contract can recompute the commitment. It is deliberately empty:
+// anything placed here is published in the spend/cancel calldata, so it must never carry the recipients (they are kept
+// off-chain in the lock info state). The pinned outputs in the preimage already fix where the locked value goes.
+var zetoLockOperationData = pldtypes.HexBytes{}
+
 // computeCreateLockCommitments builds spend/cancel commitments matching IZetoLockableCapability.computeSpendHash /
 // computeCancelHash for the pre-pinned spend and cancel paths.
 func computeCreateLockCommitments(
 	ctx context.Context,
 	lockedInputs []string,
 	proposedSpendCoins, proposedCancelCoins []*types.ZetoCoin,
-	spendData, cancelData []byte,
 ) (spendCommitment, cancelCommitment pldtypes.Bytes32, err error) {
 	inputSize := common.GetInputSize(max(len(proposedSpendCoins), len(proposedCancelCoins), len(lockedInputs)))
 	spendOutputUTXOs, err := utxosFromCoins(ctx, proposedSpendCoins, inputSize)
@@ -49,11 +54,11 @@ func computeCreateLockCommitments(
 	if err != nil {
 		return pldtypes.Bytes32{}, pldtypes.Bytes32{}, err
 	}
-	spendCommitment, err = types.ComputeZetoSpendCommitment(ctx, lockedInputs, zetoSpendLockEmptyLockedOutputs, trimZeroUtxos(spendOutputUTXOs), spendData)
+	spendCommitment, err = types.ComputeZetoSpendCommitment(ctx, lockedInputs, zetoSpendLockEmptyLockedOutputs, trimZeroUtxos(spendOutputUTXOs), zetoLockOperationData)
 	if err != nil {
 		return pldtypes.Bytes32{}, pldtypes.Bytes32{}, err
 	}
-	cancelCommitment, err = types.ComputeZetoCancelCommitment(ctx, lockedInputs, zetoSpendLockEmptyLockedOutputs, trimZeroUtxos(cancelOutputUTXOs), cancelData)
+	cancelCommitment, err = types.ComputeZetoCancelCommitment(ctx, lockedInputs, zetoSpendLockEmptyLockedOutputs, trimZeroUtxos(cancelOutputUTXOs), zetoLockOperationData)
 	return spendCommitment, cancelCommitment, err
 }
 
