@@ -39,13 +39,14 @@ func TestSmtProofForInputs_UnlockedAndLockedTrees(t *testing.T) {
 	require.NoError(t, err)
 	cb := newMerkleNullifierCallbacks("coin", merkleUTXOCoinOwnerBJJ)
 
-	unlocked, err := smtProofForInputs(ctx, cb, rootSchema, nodeSchema, signercommon.GetHasher(),
-		"Zeto_AnonNullifier", "testContext", contractAddress, []*types.ZetoCoin{coin}, false, 2)
+	mtc := merkleTreeContext{callbacks: cb, merkleTreeRootSchema: rootSchema, merkleTreeNodeSchema: nodeSchema,
+		stateQueryContext: "testContext", tokenName: "Zeto_AnonNullifier", contractAddress: contractAddress}
+
+	unlocked, err := mtc.smtProofForInputs(ctx, signercommon.GetHasher(), []*types.ZetoCoin{coin}, false, 2)
 	require.NoError(t, err)
 	assert.NotNil(t, unlocked)
 
-	locked, err := smtProofForInputs(ctx, cb, rootSchema, nodeSchema, signercommon.GetHasher(),
-		"Zeto_AnonNullifier", "testContext", contractAddress, []*types.ZetoCoin{coin}, true, 2)
+	locked, err := mtc.smtProofForInputs(ctx, signercommon.GetHasher(), []*types.ZetoCoin{coin}, true, 2)
 	require.NoError(t, err)
 	assert.NotNil(t, locked)
 }
@@ -62,8 +63,10 @@ func TestSmtProofForOwners_Success(t *testing.T) {
 	require.NoError(t, err)
 	cb := newMerkleNullifierKycCallbacks("coin")
 
-	proof, err := smtProofForOwners(ctx, cb, rootSchema, nodeSchema, "Zeto_AnonNullifierKyc", "testContext",
-		contractAddress, inputCoin.Owner.String(), []*types.ZetoCoin{outputCoin}, 2)
+	mtc := merkleTreeContext{callbacks: cb, merkleTreeRootSchema: rootSchema, merkleTreeNodeSchema: nodeSchema,
+		stateQueryContext: "testContext", tokenName: "Zeto_AnonNullifierKyc", contractAddress: contractAddress}
+
+	proof, err := mtc.smtProofForOwners(ctx, inputCoin.Owner.String(), []*types.ZetoCoin{outputCoin}, 2)
 	require.NoError(t, err)
 	assert.NotNil(t, proof)
 }
@@ -78,14 +81,15 @@ func TestSmtProofForOwners_InvalidOwners(t *testing.T) {
 	require.NoError(t, err)
 	cb := newMerkleNullifierKycCallbacks("coin")
 
-	_, err = smtProofForOwners(ctx, cb, rootSchema, nodeSchema, "Zeto_AnonNullifierKyc", "testContext",
-		contractAddress, "not-a-bjj-key", []*types.ZetoCoin{outputCoin}, 2)
+	mtc := merkleTreeContext{callbacks: cb, merkleTreeRootSchema: rootSchema, merkleTreeNodeSchema: nodeSchema,
+		stateQueryContext: "testContext", tokenName: "Zeto_AnonNullifierKyc", contractAddress: contractAddress}
+
+	_, err = mtc.smtProofForOwners(ctx, "not-a-bjj-key", []*types.ZetoCoin{outputCoin}, 2)
 	require.Error(t, err)
 
 	badOwnerCoin, err := makeCoin(`{"salt":"0x142fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec","owner":"0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","amount":"0x0f","locked":false}`)
 	require.NoError(t, err)
-	_, err = smtProofForOwners(ctx, cb, rootSchema, nodeSchema, "Zeto_AnonNullifierKyc", "testContext",
-		contractAddress, merkleUTXOCoinOwnerBJJ, []*types.ZetoCoin{badOwnerCoin}, 2)
+	_, err = mtc.smtProofForOwners(ctx, merkleUTXOCoinOwnerBJJ, []*types.ZetoCoin{badOwnerCoin}, 2)
 	require.Error(t, err)
 }
 
@@ -100,14 +104,21 @@ func TestFormatTransferProvingRequest_KycNullifierWithDelegate(t *testing.T) {
 	cb := newMerkleNullifierKycCallbacks("coin")
 	circuit := &zetosignerapi.Circuit{UsesNullifiers: true, UsesKyc: true}
 
-	result, err := formatTransferProvingRequest(ctx, cb,
-		&prototk.StateSchema{Id: "merkle_tree_root"},
-		&prototk.StateSchema{Id: "merkle_tree_node"},
-		signercommon.GetHasher(),
-		[]*types.ZetoCoin{coin}, []*types.ZetoCoin{outputCoin},
-		circuit, "Zeto_AnonNullifierKyc", "testContext", contractAddress, false,
-		"0x74e71b05854ee819cb9397be01c82570a178d019",
-	)
+	result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: merkleTreeContext{
+			callbacks:            cb,
+			merkleTreeRootSchema: &prototk.StateSchema{Id: "merkle_tree_root"},
+			merkleTreeNodeSchema: &prototk.StateSchema{Id: "merkle_tree_node"},
+			stateQueryContext:    "testContext",
+			tokenName:            "Zeto_AnonNullifierKyc",
+			contractAddress:      contractAddress,
+		},
+		hasher:      signercommon.GetHasher(),
+		inputCoins:  []*types.ZetoCoin{coin},
+		outputCoins: []*types.ZetoCoin{outputCoin},
+		circuit:     circuit,
+		delegate:    "0x74e71b05854ee819cb9397be01c82570a178d019",
+	})
 	require.NoError(t, err)
 	assert.NotEmpty(t, result)
 }
@@ -121,14 +132,22 @@ func TestFormatTransferProvingRequest_LockedStatesTreeFlag(t *testing.T) {
 	cb := newMerkleNullifierCallbacks("coin", merkleUTXOCoinOwnerBJJ)
 	circuit := &zetosignerapi.Circuit{UsesNullifiers: true}
 
-	result, err := formatTransferProvingRequest(ctx, cb,
-		&prototk.StateSchema{Id: "merkle_tree_root"},
-		&prototk.StateSchema{Id: "merkle_tree_node"},
-		signercommon.GetHasher(),
-		[]*types.ZetoCoin{coin}, []*types.ZetoCoin{coin},
-		circuit, "Zeto_AnonNullifier", "testContext", contractAddress, true,
-		"0x74e71b05854ee819cb9397be01c82570a178d019",
-	)
+	result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: merkleTreeContext{
+			callbacks:            cb,
+			merkleTreeRootSchema: &prototk.StateSchema{Id: "merkle_tree_root"},
+			merkleTreeNodeSchema: &prototk.StateSchema{Id: "merkle_tree_node"},
+			stateQueryContext:    "testContext",
+			tokenName:            "Zeto_AnonNullifier",
+			contractAddress:      contractAddress,
+		},
+		hasher:                  signercommon.GetHasher(),
+		inputCoins:              []*types.ZetoCoin{coin},
+		outputCoins:             []*types.ZetoCoin{coin},
+		circuit:                 circuit,
+		smtFromLockedStatesTree: true,
+		delegate:                "0x74e71b05854ee819cb9397be01c82570a178d019",
+	})
 	require.NoError(t, err)
 	assert.NotEmpty(t, result)
 }

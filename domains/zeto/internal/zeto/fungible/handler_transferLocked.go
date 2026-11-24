@@ -222,7 +222,15 @@ func (h *transferLockedHandler) Assemble(ctx context.Context, tx *types.ParsedTr
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorDecodeContractAddress, err)
 	}
-	payloadBytes, err := formatTransferProvingRequest(ctx, h.callbacks, h.stateSchemas.MerkleTreeRootSchema, h.stateSchemas.MerkleTreeNodeSchema, signercommon.GetHasher(), inputStates.coins, outputCoins, (*tx.DomainConfig.Circuits)[types.METHOD_TRANSFER_LOCKED], tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress, true, delegateAddr)
+	payloadBytes, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext:       newMerkleTreeContext(h.callbacks, h.stateSchemas, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress),
+		hasher:                  signercommon.GetHasher(),
+		inputCoins:              inputStates.coins,
+		outputCoins:             outputCoins,
+		circuit:                 (*tx.DomainConfig.Circuits)[types.METHOD_TRANSFER_LOCKED],
+		smtFromLockedStatesTree: true,
+		delegate:                delegateAddr,
+	})
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}

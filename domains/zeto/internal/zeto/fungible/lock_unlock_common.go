@@ -313,7 +313,14 @@ func (h *unlockCommon) assemble(ctx context.Context, tx *types.ParsedTransaction
 	}
 	// Locked inputs are spent by commitment (lock storage + ZetoSpendLockArgs), not via nullifier SMT membership.
 	// v0.5 spendLock/cancelLock uses METHOD_TRANSFER_LOCKED with UsesNullifiers=false (anon / anon_nullifier_kyc_transferLocked per token config).
-	payloadBytes, err := formatTransferProvingRequest(ctx, h.callbacks, h.stateSchemas.MerkleTreeRootSchema, h.stateSchemas.MerkleTreeNodeSchema, signercommon.GetHasher(), inputStates.coins, outputPrepared.coins, (*tx.DomainConfig.Circuits)[types.METHOD_TRANSFER_LOCKED], tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress, false, delegateAddr)
+	payloadBytes, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: newMerkleTreeContext(h.callbacks, h.stateSchemas, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress),
+		hasher:            signercommon.GetHasher(),
+		inputCoins:        inputStates.coins,
+		outputCoins:       outputPrepared.coins,
+		circuit:           (*tx.DomainConfig.Circuits)[types.METHOD_TRANSFER_LOCKED],
+		delegate:          delegateAddr,
+	})
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}

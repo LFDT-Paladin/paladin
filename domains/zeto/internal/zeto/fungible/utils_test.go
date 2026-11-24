@@ -435,41 +435,41 @@ func TestFormatTransferProvingRequestMerkleProofPadding(t *testing.T) {
 	t.Run("with delegate sets delegate field", func(t *testing.T) {
 		delegate := "0xabcdefabcdefabcdefabcdefabcdefabcdefabcdef"
 
-		result, err := formatTransferProvingRequest(
-			ctx,
-			mockCallbacks,
-			merkleTreeRootSchema,
-			merkleTreeNodeSchema,
-			common.GetHasher(),
-			inputCoins,
-			outputCoins,
-			circuit,
-			"Zeto_AnonNullifier",
-			"testContext",
-			contractAddress,
-			false,
-			delegate,
-		)
+		result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+			merkleTreeContext: merkleTreeContext{
+				callbacks:            mockCallbacks,
+				merkleTreeRootSchema: merkleTreeRootSchema,
+				merkleTreeNodeSchema: merkleTreeNodeSchema,
+				stateQueryContext:    "testContext",
+				tokenName:            "Zeto_AnonNullifier",
+				contractAddress:      contractAddress,
+			},
+			hasher:      common.GetHasher(),
+			inputCoins:  inputCoins,
+			outputCoins: outputCoins,
+			circuit:     circuit,
+			delegate:    delegate,
+		})
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "simulated merkle tree error") // MsgErrorGenerateMTP
 		assert.Nil(t, result)
 	})
 
 	t.Run("without delegate does not set delegate field", func(t *testing.T) {
-		result, err := formatTransferProvingRequest(
-			ctx,
-			mockCallbacks,
-			merkleTreeRootSchema,
-			merkleTreeNodeSchema,
-			common.GetHasher(),
-			inputCoins,
-			outputCoins,
-			circuit,
-			"Zeto_AnonNullifier",
-			"testContext",
-			contractAddress,
-			false,
-		)
+		result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+			merkleTreeContext: merkleTreeContext{
+				callbacks:            mockCallbacks,
+				merkleTreeRootSchema: merkleTreeRootSchema,
+				merkleTreeNodeSchema: merkleTreeNodeSchema,
+				stateQueryContext:    "testContext",
+				tokenName:            "Zeto_AnonNullifier",
+				contractAddress:      contractAddress,
+			},
+			hasher:      common.GetHasher(),
+			inputCoins:  inputCoins,
+			outputCoins: outputCoins,
+			circuit:     circuit,
+		})
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "simulated merkle tree error") // MsgErrorGenerateMTP
@@ -497,21 +497,21 @@ func TestFormatTransferProvingRequestMerkleProofPadding(t *testing.T) {
 			},
 		}
 
-		result, err := formatTransferProvingRequest(
-			ctx,
-			mockCallbacksNullifier,
-			merkleTreeRootSchema,
-			merkleTreeNodeSchema,
-			common.GetHasher(),
-			inputCoinsSize3,
-			outputCoins,
-			circuit,
-			"Zeto_AnonNullifier",
-			"testContext",
-			contractAddress,
-			false,
-			delegate,
-		)
+		result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+			merkleTreeContext: merkleTreeContext{
+				callbacks:            mockCallbacksNullifier,
+				merkleTreeRootSchema: merkleTreeRootSchema,
+				merkleTreeNodeSchema: merkleTreeNodeSchema,
+				stateQueryContext:    "testContext",
+				tokenName:            "Zeto_AnonNullifier",
+				contractAddress:      contractAddress,
+			},
+			hasher:      common.GetHasher(),
+			inputCoins:  inputCoinsSize3,
+			outputCoins: outputCoins,
+			circuit:     circuit,
+			delegate:    delegate,
+		})
 		assert.NoError(t, err)
 		assert.NotNil(t, result)
 	})
@@ -532,21 +532,21 @@ func TestFormatTransferProvingRequestMerkleProofPadding(t *testing.T) {
 			},
 		}
 
-		result, err := formatTransferProvingRequest(
-			ctx,
-			mockCallbacksNullifierKyc,
-			merkleTreeRootSchema,
-			merkleTreeNodeSchema,
-			common.GetHasher(),
-			inputCoinsSize3,
-			outputCoins,
-			circuitKyc,
-			"Zeto_AnonNullifierKyc",
-			"testContext",
-			contractAddress,
-			false,
-			delegate,
-		)
+		result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+			merkleTreeContext: merkleTreeContext{
+				callbacks:            mockCallbacksNullifierKyc,
+				merkleTreeRootSchema: merkleTreeRootSchema,
+				merkleTreeNodeSchema: merkleTreeNodeSchema,
+				stateQueryContext:    "testContext",
+				tokenName:            "Zeto_AnonNullifierKyc",
+				contractAddress:      contractAddress,
+			},
+			hasher:      common.GetHasher(),
+			inputCoins:  inputCoinsSize3,
+			outputCoins: outputCoins,
+			circuit:     circuitKyc,
+			delegate:    delegate,
+		})
 		assert.NoError(t, err)
 		assert.NotNil(t, result)
 	})
@@ -625,15 +625,20 @@ func TestFormatTransferProvingRequest_KycWithoutNullifiersUsesPaddedDisabledMerk
 			}
 		},
 	}
-	raw, err := formatTransferProvingRequest(
-		ctx, cb,
-		&prototk.StateSchema{Id: "merkle_tree_root"},
-		&prototk.StateSchema{Id: "merkle_tree_node"},
-		common.GetHasher(),
-		inputCoins, outputCoins, circuit,
-		constants.TOKEN_ANON_NULLIFIER_KYC,
-		"testContext", contractAddress, false,
-	)
+	raw, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: merkleTreeContext{
+			callbacks:            cb,
+			merkleTreeRootSchema: &prototk.StateSchema{Id: "merkle_tree_root"},
+			merkleTreeNodeSchema: &prototk.StateSchema{Id: "merkle_tree_node"},
+			stateQueryContext:    "testContext",
+			tokenName:            constants.TOKEN_ANON_NULLIFIER_KYC,
+			contractAddress:      contractAddress,
+		},
+		hasher:      common.GetHasher(),
+		inputCoins:  inputCoins,
+		outputCoins: outputCoins,
+		circuit:     circuit,
+	})
 	require.NoError(t, err)
 	require.NotEmpty(t, raw)
 }
@@ -664,20 +669,20 @@ func TestFormatTransferProvingRequest_paddedOutputOwnersMirrorInflateOwners(t *t
 	merkleTreeNodeSchema := &prototk.StateSchema{Id: "merkle_tree_node"}
 	cb := &domain.MockDomainCallbacks{}
 
-	raw, err := formatTransferProvingRequest(
-		ctx,
-		cb,
-		merkleTreeRootSchema,
-		merkleTreeNodeSchema,
-		common.GetHasher(),
-		inputCoins,
-		outputCoins,
-		circuit,
-		constants.TOKEN_ANON,
-		"testContext",
-		contractAddress,
-		false,
-	)
+	raw, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: merkleTreeContext{
+			callbacks:            cb,
+			merkleTreeRootSchema: merkleTreeRootSchema,
+			merkleTreeNodeSchema: merkleTreeNodeSchema,
+			stateQueryContext:    "testContext",
+			tokenName:            constants.TOKEN_ANON,
+			contractAddress:      contractAddress,
+		},
+		hasher:      common.GetHasher(),
+		inputCoins:  inputCoins,
+		outputCoins: outputCoins,
+		circuit:     circuit,
+	})
 	require.NoError(t, err)
 	var req corepb.ProvingRequest
 	require.NoError(t, proto.Unmarshal(raw, &req))

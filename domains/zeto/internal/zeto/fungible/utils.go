@@ -285,21 +285,74 @@ func makeLeafIndexesFromCoinOwners(ctx context.Context, inputOwner string, outpu
 	return indexes, nil
 }
 
+// merkleTreeContext identifies the Merkle trees of a token contract (the UTXO, locked-UTXO and KYC trees) and how
+// to read them from the state store, for building the Merkle proofs that nullifier and KYC circuits need.
+type merkleTreeContext struct {
+	callbacks            plugintk.DomainCallbacks
+	merkleTreeRootSchema *prototk.StateSchema
+	merkleTreeNodeSchema *prototk.StateSchema
+	stateQueryContext    string
+	tokenName            string
+	contractAddress      *pldtypes.EthAddress
+}
+
+func newMerkleTreeContext(callbacks plugintk.DomainCallbacks, schemas *common.StateSchemas, tokenName, stateQueryContext string, contractAddress *pldtypes.EthAddress) merkleTreeContext {
+	return merkleTreeContext{
+		callbacks:            callbacks,
+		merkleTreeRootSchema: schemas.MerkleTreeRootSchema,
+		merkleTreeNodeSchema: schemas.MerkleTreeNodeSchema,
+		stateQueryContext:    stateQueryContext,
+		tokenName:            tokenName,
+		contractAddress:      contractAddress,
+	}
+}
+
+func (m *merkleTreeContext) treeSpec(ctx context.Context, smtName string, smtType smt.MerkleTreeType) (*common.MerkleTreeSpec, error) {
+	return common.NewMerkleTreeSpec(ctx, smtName, smtType, m.callbacks, m.merkleTreeRootSchema.Id, m.merkleTreeNodeSchema.Id, m.stateQueryContext)
+}
+
+// statesTree loads the tree of unlocked UTXOs, or of locked UTXOs when forLockedStates is true.
+func (m *merkleTreeContext) statesTree(ctx context.Context, forLockedStates bool) (*common.MerkleTreeSpec, error) {
+	if forLockedStates {
+		return m.treeSpec(ctx, zetosmt.MerkleTreeNameForLockedStates(m.tokenName, m.contractAddress), smt.LockedStatesTree)
+	}
+	return m.treeSpec(ctx, zetosmt.MerkleTreeName(m.tokenName, m.contractAddress), smt.StatesTree)
+}
+
+// kycStatesTree loads the tree of KYC-registered owner public keys.
+func (m *merkleTreeContext) kycStatesTree(ctx context.Context) (*common.MerkleTreeSpec, error) {
+	return m.treeSpec(ctx, zetosmt.MerkleTreeNameForKycStates(m.tokenName, m.contractAddress), smt.KycStatesTree)
+}
+
+// transferProvingRequest holds the inputs to formatTransferProvingRequest.
+type transferProvingRequest struct {
+	merkleTreeContext
+	hasher utxocore.Hasher
+
+	inputCoins  []*types.ZetoCoin
+	outputCoins []*types.ZetoCoin
+	// the domain circuit for the operation (e.g. transfer vs transferLocked)
+	circuit *zetosignerapi.Circuit
+	// selects the SMT used for nullifier Merkle proofs when circuit.UsesNullifiers is true:
+	// false = unlocked UTXO tree (transfer, createLock, legacy lock, v0.5 spendLock), true = locked-output tree
+	// (transferLocked with nullifier-based locked inputs)
+	smtFromLockedStatesTree bool
+	// when non-empty, sets lockDelegate in the nullifier extras; set it only when the target circuit expects it
+	// (not anon_nullifier_transfer createLock — see zeto_anon_nullifier.ts)
+	delegate string
+}
+
 // formatTransferProvingRequest formats the proving request for a fungible transfer, lock (legacy), createLock,
-// transferLocked, or spendLock — use the domain circuit for the operation (e.g. transfer vs transferLocked).
-// smtFromLockedStatesTree selects the SMT used for nullifier Merkle proofs when UsesNullifiers is true:
-// false = unlocked UTXO tree (transfer, createLock, legacy lock, v0.5 spendLock), true = locked-output tree
-// (transferLocked with nullifier-based locked inputs). Optional delegate sets lockDelegate in nullifier extras
-// only when the target circuit expects it (not anon_nullifier_transfer createLock — see zeto_anon_nullifier.ts).
-func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.DomainCallbacks, merkleTreeRootSchema *prototk.StateSchema, merkleTreeNodeSchema *prototk.StateSchema, hasher utxocore.Hasher, inputCoins, outputCoins []*types.ZetoCoin, circuit *zetosignerapi.Circuit, tokenName, stateQueryContext string, contractAddress *pldtypes.EthAddress, smtFromLockedStatesTree bool, delegate ...string) ([]byte, error) {
-	inputSize := common.GetCircuitSize(len(inputCoins), len(outputCoins))
+// transferLocked, or spendLock.
+func formatTransferProvingRequest(ctx context.Context, r *transferProvingRequest) ([]byte, error) {
+	inputSize := common.GetCircuitSize(len(r.inputCoins), len(r.outputCoins))
 	inputCommitments := make([]string, inputSize)
 	inputValueInts := make([]uint64, inputSize)
 	inputSalts := make([]string, inputSize)
-	inputOwner := inputCoins[0].Owner.String()
+	inputOwner := r.inputCoins[0].Owner.String()
 	for i := 0; i < inputSize; i++ {
-		if i < len(inputCoins) {
-			coin := inputCoins[i]
+		if i < len(r.inputCoins) {
+			coin := r.inputCoins[i]
 			hash, err := coin.Hash(ctx)
 			if err != nil {
 				return nil, i18n.NewError(ctx, msgs.MsgErrorHashInputState, err)
@@ -317,8 +370,8 @@ func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.Domain
 	outputSalts := make([]string, inputSize)
 	outputOwners := make([]string, inputSize)
 	for i := 0; i < inputSize; i++ {
-		if i < len(outputCoins) {
-			coin := outputCoins[i]
+		if i < len(r.outputCoins) {
+			coin := r.outputCoins[i]
 			outputValueInts[i] = coin.Amount.Int().Uint64()
 			outputSalts[i] = coin.Salt.Int().Text(16)
 			outputOwners[i] = coin.Owner.String()
@@ -331,23 +384,23 @@ func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.Domain
 	}
 
 	var extras []byte
-	if circuit.UsesNullifiers {
-		smtProof, err := smtProofForInputs(ctx, callbacks, merkleTreeRootSchema, merkleTreeNodeSchema, hasher, tokenName, stateQueryContext, contractAddress, inputCoins, smtFromLockedStatesTree, inputSize)
+	if r.circuit.UsesNullifiers {
+		smtProof, err := r.smtProofForInputs(ctx, r.hasher, r.inputCoins, r.smtFromLockedStatesTree, inputSize)
 		if err != nil {
 			return nil, i18n.NewError(ctx, msgs.MsgErrorGenerateMTP, err)
 		}
 
 		var extrasObj proto.Message
-		if !circuit.UsesKyc {
+		if !r.circuit.UsesKyc {
 			extrasObj = &corepb.ProvingRequestExtras_Nullifiers{
 				SmtProof: smtProof,
 			}
-			if len(delegate) > 0 {
-				extrasObj.(*corepb.ProvingRequestExtras_Nullifiers).Delegate = delegate[0]
+			if r.delegate != "" {
+				extrasObj.(*corepb.ProvingRequestExtras_Nullifiers).Delegate = r.delegate
 			}
 		} else {
 			// for KYC, we need the additional proof for the KYC states
-			smtProofKyc, err := smtProofForOwners(ctx, callbacks, merkleTreeRootSchema, merkleTreeNodeSchema, tokenName, stateQueryContext, contractAddress, inputOwner, outputCoins, inputSize+1)
+			smtProofKyc, err := r.smtProofForOwners(ctx, inputOwner, r.outputCoins, inputSize+1)
 			if err != nil {
 				return nil, i18n.NewError(ctx, msgs.MsgErrorGenerateMTP, err)
 			}
@@ -356,8 +409,8 @@ func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.Domain
 				SmtUtxoProof: smtProof,
 				SmtKycProof:  smtProofKyc,
 			}
-			if len(delegate) > 0 {
-				extrasObj.(*corepb.ProvingRequestExtras_NullifiersKyc).Delegate = delegate[0]
+			if r.delegate != "" {
+				extrasObj.(*corepb.ProvingRequestExtras_NullifiersKyc).Delegate = r.delegate
 			}
 		}
 		protoExtras, err := proto.Marshal(extrasObj)
@@ -365,9 +418,8 @@ func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.Domain
 			return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalExtraObj, err)
 		}
 		extras = protoExtras
-	} else if circuit.UsesKyc && !circuit.UsesNullifiers {
-		smtName := zetosmt.MerkleTreeName(tokenName, contractAddress)
-		mt, err := common.NewMerkleTreeSpec(ctx, smtName, smt.StatesTree, callbacks, merkleTreeRootSchema.Id, merkleTreeNodeSchema.Id, stateQueryContext)
+	} else if r.circuit.UsesKyc && !r.circuit.UsesNullifiers {
+		mt, err := r.statesTree(ctx, false)
 		if err != nil {
 			return nil, err
 		}
@@ -375,7 +427,7 @@ func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.Domain
 		if err != nil {
 			return nil, err
 		}
-		smtProofKyc, err := smtProofForOwners(ctx, callbacks, merkleTreeRootSchema, merkleTreeNodeSchema, tokenName, stateQueryContext, contractAddress, inputOwner, outputCoins, inputSize+1)
+		smtProofKyc, err := r.smtProofForOwners(ctx, inputOwner, r.outputCoins, inputSize+1)
 		if err != nil {
 			return nil, i18n.NewError(ctx, msgs.MsgErrorGenerateMTP, err)
 		}
@@ -383,8 +435,8 @@ func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.Domain
 			SmtUtxoProof: smtProofUtxo,
 			SmtKycProof:  smtProofKyc,
 		}
-		if len(delegate) > 0 {
-			extrasObj.Delegate = delegate[0]
+		if r.delegate != "" {
+			extrasObj.Delegate = r.delegate
 		}
 		protoExtras, err := proto.Marshal(extrasObj)
 		if err != nil {
@@ -397,7 +449,7 @@ func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.Domain
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalValuesFungible, err)
 	}
 	payload := &corepb.ProvingRequest{
-		Circuit: circuit.ToProto(),
+		Circuit: r.circuit.ToProto(),
 		Common: &corepb.ProvingRequestCommon{
 			InputCommitments: inputCommitments,
 			InputSalts:       inputSalts,
@@ -414,52 +466,32 @@ func formatTransferProvingRequest(ctx context.Context, callbacks plugintk.Domain
 	return proto.Marshal(payload)
 }
 
-func smtProofForInputs(ctx context.Context, callbacks plugintk.DomainCallbacks, merkleTreeRootSchema *prototk.StateSchema, merkleTreeNodeSchema *prototk.StateSchema, hasher utxocore.Hasher, tokenName, stateQueryContext string, contractAddress *pldtypes.EthAddress, inputCoins []*types.ZetoCoin, forLockedStates bool, targetSize int) (*corepb.MerkleProofObject, error) {
-	smtName := zetosmt.MerkleTreeName(tokenName, contractAddress)
-	if forLockedStates {
-		smtName = zetosmt.MerkleTreeNameForLockedStates(tokenName, contractAddress)
-	}
-	smtType := smt.StatesTree
-	if forLockedStates {
-		smtType = smt.LockedStatesTree
-	}
-
-	mt, err := common.NewMerkleTreeSpec(ctx, smtName, smtType, callbacks, merkleTreeRootSchema.Id, merkleTreeNodeSchema.Id, stateQueryContext)
+// smtProofForInputs generates the Merkle proofs that the input coins are in the unlocked (or, with forLockedStates,
+// the locked) UTXO tree, padded to targetSize.
+func (m *merkleTreeContext) smtProofForInputs(ctx context.Context, hasher utxocore.Hasher, inputCoins []*types.ZetoCoin, forLockedStates bool, targetSize int) (*corepb.MerkleProofObject, error) {
+	mt, err := m.statesTree(ctx, forLockedStates)
 	if err != nil {
 		return nil, err
 	}
-
-	var indexes []*big.Int
-	indexes, err = makeLeafIndexesFromCoins(ctx, inputCoins, mt.Tree, hasher)
+	indexes, err := makeLeafIndexesFromCoins(ctx, inputCoins, mt.Tree, hasher)
 	if err != nil {
 		return nil, err
 	}
-
-	smtProof, err := generateMerkleProofs(ctx, mt, indexes, targetSize)
-	if err != nil {
-		return nil, err
-	}
-	return smtProof, nil
+	return generateMerkleProofs(ctx, mt, indexes, targetSize)
 }
 
-func smtProofForOwners(ctx context.Context, callbacks plugintk.DomainCallbacks, merkleTreeRootSchema *prototk.StateSchema, merkleTreeNodeSchema *prototk.StateSchema, tokenName, stateQueryContext string, contractAddress *pldtypes.EthAddress, inputOwner string, outputCoins []*types.ZetoCoin, targetSize int) (*corepb.MerkleProofObject, error) {
-	smtName := zetosmt.MerkleTreeNameForKycStates(tokenName, contractAddress)
-	mt, err := common.NewMerkleTreeSpec(ctx, smtName, smt.KycStatesTree, callbacks, merkleTreeRootSchema.Id, merkleTreeNodeSchema.Id, stateQueryContext)
+// smtProofForOwners generates the Merkle proofs that the input owner and the output coin owners are in the KYC tree,
+// padded to targetSize.
+func (m *merkleTreeContext) smtProofForOwners(ctx context.Context, inputOwner string, outputCoins []*types.ZetoCoin, targetSize int) (*corepb.MerkleProofObject, error) {
+	mt, err := m.kycStatesTree(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	// for KYC, we need to collect the indexes from the coins owners
 	indexes, err := makeLeafIndexesFromCoinOwners(ctx, inputOwner, outputCoins)
 	if err != nil {
 		return nil, err
 	}
-
-	smtProof, err := generateMerkleProofs(ctx, mt, indexes, targetSize)
-	if err != nil {
-		return nil, err
-	}
-	return smtProof, nil
+	return generateMerkleProofs(ctx, mt, indexes, targetSize)
 }
 
 // trimZeroUtxos drops "0" padding from utxosFromOutputStates slices before on-chain lock/createLock/spendLock calldata.

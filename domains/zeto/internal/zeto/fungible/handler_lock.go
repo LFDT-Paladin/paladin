@@ -176,7 +176,13 @@ func (h *lockHandler) Assemble(ctx context.Context, tx *types.ParsedTransaction,
 	allOutputCoins := lockTransitionOutputCoinsForProof(tx.DomainConfig.Variant, outputCoins, lockedOutputCoins)
 	circuit := (*tx.DomainConfig.Circuits)[types.METHOD_TRANSFER]
 	// Nullifier transfer witness has no lockDelegate (same as zeto_anon_nullifier createLock prepareProof).
-	payloadBytes, err := formatTransferProvingRequest(ctx, h.callbacks, h.stateSchemas.MerkleTreeRootSchema, h.stateSchemas.MerkleTreeNodeSchema, signercommon.GetHasher(), inputStates.coins, allOutputCoins, circuit, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress, false)
+	payloadBytes, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: newMerkleTreeContext(h.callbacks, h.stateSchemas, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress),
+		hasher:            signercommon.GetHasher(),
+		inputCoins:        inputStates.coins,
+		outputCoins:       allOutputCoins,
+		circuit:           circuit,
+	})
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}
