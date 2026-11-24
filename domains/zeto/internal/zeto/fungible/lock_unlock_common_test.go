@@ -91,9 +91,8 @@ func testStateIDs(ids ...string) []pldtypes.Bytes32 {
 func TestValidateLockUnlockParams(t *testing.T) {
 	ctx := t.Context()
 	lockID := pldtypes.MustParseBytes32("0x" + strings.Repeat("11", 32))
-	require.Error(t, validateLockUnlockParams(ctx, lockID, ""))
-	require.Error(t, validateLockUnlockParams(ctx, pldtypes.Bytes32{}, "alice@node"))
-	require.NoError(t, validateLockUnlockParams(ctx, lockID, "alice@node"))
+	require.Error(t, validateLockUnlockParams(ctx, pldtypes.Bytes32{}))
+	require.NoError(t, validateLockUnlockParams(ctx, lockID))
 }
 
 func TestFindLockInfo(t *testing.T) {
@@ -456,6 +455,56 @@ func TestUnlockAssemble_NullifierTokenReissuesOperationOutputs(t *testing.T) {
 			assert.Equal(t, []string{"spender@node"}, res.AttestationPlan[0].Parties)
 		})
 	}
+}
+
+// The request data is recorded as a private data info state. Spending also gives each recipient a data info state with
+// its own data from createLock, first and in recipient order, as transfer does, so receipts can match them to the
+// transfers; the operation's data comes last. Cancelling returns the value to the owner, so it only has the latter.
+func TestUnlockAssemble_DataInfoStates(t *testing.T) {
+	type infoState struct {
+		data         string
+		distribution []string
+	}
+	for _, tc := range []struct {
+		op       *unlockOperation
+		params   any
+		expected []infoState
+	}{
+		{spendLockOperation, &types.SpendLockParams{LockId: testUnlockLockID, Data: pldtypes.MustParseHexBytes("0xabcd")}, []infoState{
+			{"0x1234", []string{"spender@node", "recipient@node"}},
+			{"0xabcd", []string{"spender@node", "recipient@node"}},
+		}},
+		{cancelLockOperation, &types.CancelLockParams{LockId: testUnlockLockID, Data: pldtypes.MustParseHexBytes("0xabcd")}, []infoState{
+			{"0xabcd", []string{"spender@node"}},
+		}},
+	} {
+		t.Run(tc.op.argsParam, func(t *testing.T) {
+			li := testUnlockLockInfo(t)
+			li.SpendRecipients[0].Data = pldtypes.MustParseHexBytes("0x1234")
+			h := newTestUnlockCommon(t, li, testUnlockCoins())
+			tx, req := testUnlockAssembleTx(h, constants.TOKEN_ANON)
+			tx.Params = tc.params
+			res, err := h.assemble(t.Context(), tx, req, tc.op, testUnlockLockID)
+			require.NoError(t, err)
+			require.Equal(t, prototk.AssembleTransactionResponse_OK, res.AssemblyResult)
+
+			got := make([]infoState, len(res.AssembledTransaction.InfoStates))
+			for i, st := range res.AssembledTransaction.InfoStates {
+				assert.Equal(t, "data", st.SchemaId)
+				var info types.TransactionData
+				require.NoError(t, json.Unmarshal([]byte(st.StateDataJson), &info))
+				got[i] = infoState{info.Data.HexString0xPrefix(), st.DistributionList}
+			}
+			assert.Equal(t, tc.expected, got)
+		})
+	}
+}
+
+func TestLockOperationRequestData(t *testing.T) {
+	data := pldtypes.MustParseHexBytes("0xabcd")
+	assert.Equal(t, data, lockOperationRequestData(&types.ParsedTransaction{Params: &types.SpendLockParams{Data: data}}))
+	assert.Equal(t, data, lockOperationRequestData(&types.ParsedTransaction{Params: &types.CancelLockParams{Data: data}}))
+	assert.Nil(t, lockOperationRequestData(&types.ParsedTransaction{}))
 }
 
 func TestUnlockAssemble_NoOutputStatesWithoutNullifiers(t *testing.T) {
@@ -857,7 +906,6 @@ func mockLockAssembleCallbacks(lockInfoJSON string, coinsByID map[string]string)
 func testLockInfoForAssemble(t *testing.T, lockID pldtypes.Bytes32, lockedID, spendID string, amount uint64) *types.ZetoLockInfoState {
 	t.Helper()
 	spendRecipients, err := spendRecipientsForLockInfo(t.Context(), &types.CreateLockParams{
-		From: "spender@node",
 		Recipients: []*types.FungibleTransferParamEntry{
 			{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(amount)},
 		},
@@ -881,6 +929,7 @@ func testAssembleSchemas() *common.StateSchemas {
 		CoinSchema:           &prototk.StateSchema{Id: "coin"},
 		MerkleTreeRootSchema: &prototk.StateSchema{Id: "merkle_tree_root"},
 		MerkleTreeNodeSchema: &prototk.StateSchema{Id: "merkle_tree_node"},
+		DataSchema:           &prototk.StateSchema{Id: "data"},
 		LockInfoSchema:       &prototk.StateSchema{Id: "lock_info"},
 	}
 }

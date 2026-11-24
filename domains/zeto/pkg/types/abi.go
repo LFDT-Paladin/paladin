@@ -128,15 +128,15 @@ type LockParams struct {
 
 // CreateLockParams is the Paladin domain JSON for IZetoFungible_V1.createLock (see ZetoVariant_V1 / IZetoFungible_V1.sol).
 //
-// Surface: from, recipients, unlockData, data — used for validation, proving, and off-chain lock info.
-// unlockData is application-specific opaque bytes kept off-chain in the lock info state; locked value is the sum of recipients' amounts.
+// The lock is created by, and over the tokens of, the transaction sender: only the sender can prove the spend of its
+// own coins, so there is no separate "from". The locked value is the sum of the recipients' amounts.
+// data is recorded as a private data info state, shared with the sender and the recipients; each recipient's own data is shared with that recipient
+// when the lock is spent.
 // The prepared public transaction uses ILockableCapability.createLock on the pool (see types.LockableCapabilityCreateLockABI).
 type CreateLockParams struct {
-	From       string                        `json:"from,omitempty"`
 	Recipients []*FungibleTransferParamEntry `json:"recipients,omitempty"`
-	// No omitempty: IZetoFungible_V1.createLock ABI validation requires unlockData and data keys (bytes may be empty "0x").
-	UnlockData pldtypes.HexBytes `json:"unlockData"`
-	Data       pldtypes.HexBytes `json:"data"`
+	// No omitempty: IZetoFungible_V1.createLock ABI validation requires a data key (bytes may be empty "0x").
+	Data pldtypes.HexBytes `json:"data"`
 }
 
 // SpendLockParams is the Paladin domain JSON for IZetoFungible_V1.spendLock (see ZetoVariant_V1).
@@ -144,12 +144,11 @@ type CreateLockParams struct {
 // The prepared public transaction uses ILockableCapability.spendLock on the pool (lockId, spendArgs, data);
 // ZetoSpendLockArgs from IZetoLockableCapability is ABI-encoded in spendArgs (see types.LockableCapabilitySpendLockABI).
 //
-// Wire JSON is lockId, from, and data only (matching the on-chain entrypoint). Locked coin ids, lock spender witness inputs,
-// and the spend recipient list come from persisted ZetoLockInfoState (see lockedOutputs, spendRecipients, Spender).
+// The transaction sender proves the spend, so it must hold the locked coins (the lock owner). Locked coin ids, lock
+// spender witness inputs, and the spend recipient list come from persisted ZetoLockInfoState (see lockedOutputs,
+// spendRecipients, Spender). data is recorded as a private data info state, shared with the sender and the recipients.
 type SpendLockParams struct {
 	LockId pldtypes.Bytes32 `json:"lockId"`
-	// From is the Paladin identity that spends the lock (IZetoFungible_V1); must match the transaction signer.
-	From string `json:"from"`
 	// No omitempty: IZetoFungible_V1.spendLock ABI validation requires a `data` key (bytes may be empty "0x").
 	Data pldtypes.HexBytes `json:"data"`
 }
@@ -159,11 +158,11 @@ type SpendLockParams struct {
 // The prepared public transaction uses ILockableCapability.cancelLock on the pool (lockId, cancelArgs, data);
 // ZetoSpendLockArgs from IZetoLockableCapability is ABI-encoded in cancelArgs (see types.LockableCapabilityCancelLockABI).
 //
-// Wire JSON is lockId, from, and data only. Locked collateral and cancel return outputs come from persisted ZetoLockInfoState
-// (see lockedOutputs, cancelRecipients, cancelOutputs, Spender).
+// As with spendLock, the transaction sender proves the cancel. Locked collateral and cancel return outputs come from
+// persisted ZetoLockInfoState (see lockedOutputs, cancelRecipients, cancelOutputs, Spender). data is recorded as a
+// private data info state, shared with the sender and the lock owner.
 type CancelLockParams struct {
 	LockId pldtypes.Bytes32  `json:"lockId"`
-	From   string            `json:"from"`
 	Data   pldtypes.HexBytes `json:"data"`
 }
 

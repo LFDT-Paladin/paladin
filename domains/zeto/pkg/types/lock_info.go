@@ -67,10 +67,6 @@ type ZetoLockInfoState struct {
 	// Recipients of CancelOutputs (the owner), in the same order. Off-chain only.
 	CancelRecipients []*FungibleTransferParamEntry `json:"cancelRecipients"`
 
-	// Opaque copy of IZetoFungible_V1.createLock unlockData from the createLock request.
-	// No omitempty: ZetoLockInfoState AbiStateSchema validation requires this key (bytes may be empty "0x").
-	UnlockData pldtypes.HexBytes `json:"unlockData"`
-
 	hash *pldtypes.HexUint256 `json:"-"`
 }
 
@@ -101,7 +97,6 @@ var ZetoLockInfoStateABI = &abi.Parameter{
 		{Name: "cancelData", Type: "bytes"},
 		{Name: "cancelCommitment", Type: "bytes32"},
 		{Name: "cancelRecipients", Type: "tuple[]", InternalType: "struct FungibleTransferParamEntry[]", Components: lockRecipientComponents},
-		{Name: "unlockData", Type: "bytes"},
 	},
 }
 

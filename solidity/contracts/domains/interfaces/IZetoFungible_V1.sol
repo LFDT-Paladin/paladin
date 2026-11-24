@@ -18,34 +18,28 @@ interface IZetoFungible_V1 {
     function transfer(TransferParam[] memory transfers) external;
 
     /// @notice Domain transaction shape (Paladin); not the on-chain ILockableCapability.createLock entrypoint.
-    /// @param from the address that creates the lock.
-    /// @param recipients intended recipients for the tokens when the lock is spent. Used to construct the spendCommitment. The cancelCommitment is constructed to refund the tokens back to the from address.
-    /// @param unlockData application-specific data that will be used in the spend/cancel operations.
-    /// @param data application-specific data that will be used in the create operation.
+    ///         The lock is created by, and over the tokens of, the transaction sender.
+    /// @param recipients intended recipients for the tokens when the lock is spent. Used to construct the spendCommitment. The cancelCommitment is constructed to refund the tokens back to the sender.
+    ///                   Each recipient's data is shared privately with that recipient when the lock is spent.
+    /// @param data application-specific data for the create operation, shared privately with the sender and the recipients.
     function createLock(
-        string calldata from,
         TransferParam[] calldata recipients,
-        bytes calldata unlockData,
         bytes calldata data
     ) external;
 
     /// @notice Domain transaction shape (Paladin); not the on-chain ILockableCapability.spendLock entrypoint.
     /// @param lockId the unique identifier for the lock. This is used to retrieve the lock info from the local state storage.
-    /// @param from the address that spends the lock.
-    /// @param data application-specific data that will be used in the spend operation.
+    /// @param data application-specific data for the spend operation, shared privately with the sender and the recipients.
     function spendLock(
         bytes32 lockId,
-        string calldata from,
         bytes calldata data
     ) external;
 
     /// @notice Domain transaction shape (Paladin); not the on-chain ILockableCapability.cancelLock entrypoint.
     /// @param lockId the unique identifier for the lock.
-    /// @param from the address that cancels the lock (must be the current lock spender on-chain).
-    /// @param data application-specific data that will be used in the cancel operation.
+    /// @param data application-specific data for the cancel operation, shared privately with the sender and the lock owner.
     function cancelLock(
         bytes32 lockId,
-        string calldata from,
         bytes calldata data
     ) external;
 

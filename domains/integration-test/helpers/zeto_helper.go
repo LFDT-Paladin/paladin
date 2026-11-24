@@ -269,34 +269,28 @@ func ComputeZetoFungibleV1LockID(pool *pldtypes.EthAddress, publicCreateLockMsgS
 	return types.ComputeZetoLockIDV1(*pool, publicCreateLockMsgSender, txID)
 }
 
-// CreateLock builds a domain tx for IZetoFungible_V1.createLock(from, recipients, unlockData, data).
-// from is the Paladin identity that signs the private leg; to is the spend recipient pinned in lock info (Recipients[].To).
-// unlockData is application-specific opaque bytes, kept off-chain in the lock info state.
-func (z *ZetoHelperFungible) CreateLock(ctx context.Context, from, to string, amount int, unlockData pldtypes.HexBytes) *DomainTransactionHelper {
+// CreateLock builds a domain tx for IZetoFungible_V1.createLock(recipients, data). The lock is created by, and over
+// the tokens of, whoever signs it; to is the spend recipient pinned in lock info (Recipients[].To).
+func (z *ZetoHelperFungible) CreateLock(ctx context.Context, to string, amount int) *DomainTransactionHelper {
 	fn := types.ZetoFungibleFunctionForVariant(types.ZetoVariant_V1, types.METHOD_CREATE_LOCK)
 	emptyData := pldtypes.HexBytes{}
-	if unlockData == nil {
-		unlockData = emptyData
-	}
 	return NewDomainTransactionHelper(ctx, z.t, z.rpc, z.Address, fn, toJSON(z.t, &types.CreateLockParams{
-		From: from,
 		Recipients: []*types.FungibleTransferParamEntry{
 			{To: to, Amount: pldtypes.Uint64ToUint256(uint64(amount)), Data: emptyData},
 		},
-		UnlockData: unlockData,
-		Data:       emptyData,
+		Data: emptyData,
 	}))
 }
 
 // SpendLockRequest groups arguments for PrepareSpendLock, analogous to swap_helper.StateData for SwapHelper.Prepare.
 type SpendLockRequest struct {
-	// From is the Paladin identity for SpendLockParams.from and should match DomainTransactionHelper.Prepare(signer).
+	// From is the Paladin identity that prepares (proves) the spend: the lock owner. It is the DomainTransactionHelper.Prepare signer.
 	From string
 	// LockId is the v0.5 on-chain lock id (keccak(pool, createLock msg.sender, txId)).
 	LockId pldtypes.Bytes32
 }
 
-// PrepareSpendLock runs testbed_prepare for IZetoFungible_V1.spendLock (lockId, from, data).
+// PrepareSpendLock runs testbed_prepare for IZetoFungible_V1.spendLock (lockId, data), signed by req.From.
 // then wraps the result for a public submission path like swap_helper.SwapHelper.Prepare → *TransactionHelper.
 // Use SpendLockRequest.From for the domain prepare signer; call SignAndSend(onChainLockSpender) for msg.sender.
 //
@@ -306,7 +300,7 @@ func (z *ZetoHelperFungible) PrepareSpendLock(ctx context.Context, tb testbed.Te
 	require.NotEmpty(z.t, req.From, "SpendLockRequest.From is required for testbed_prepare")
 	prepared := z.spendLockDomainTransaction(ctx, req).Prepare(req.From)
 	require.NotNil(z.t, prepared.PreparedTransaction, "spendLock prepare should return a public transaction")
-	// Prepared tx uses on-chain spendLock(bytes32,bytes,bytes); domain prepare attaches IZetoFungible_V1 ABI (string from).
+	// Prepared tx uses on-chain spendLock(bytes32,bytes,bytes); domain prepare attaches the IZetoFungible_V1 ABI.
 	// pldclient resolves Function against tx.ABI — swap to pool implementation ABI so SignAndSend can encode/send.
 	builder := pld.TxBuilder(ctx).Wrap(prepared.PreparedTransaction).Public().ABI(z.implABI)
 	return NewTransactionHelper(ctx, z.t, tb, builder)
@@ -318,7 +312,7 @@ type CancelLockRequest struct {
 	LockId pldtypes.Bytes32
 }
 
-// PrepareCancelLock runs testbed_prepare for IZetoFungible_V1.cancelLock (lockId, from, data).
+// PrepareCancelLock runs testbed_prepare for IZetoFungible_V1.cancelLock (lockId, data), signed by req.From.
 func (z *ZetoHelperFungible) PrepareCancelLock(ctx context.Context, tb testbed.Testbed, pld pldclient.PaladinClient, req *CancelLockRequest) *TransactionHelper {
 	require.NotNil(z.t, req)
 	require.NotEmpty(z.t, req.From, "CancelLockRequest.From is required for testbed_prepare")
@@ -333,7 +327,6 @@ func (z *ZetoHelperFungible) cancelLockDomainTransaction(ctx context.Context, re
 	emptyData := pldtypes.HexBytes{}
 	return NewDomainTransactionHelper(ctx, z.t, z.rpc, z.Address, fn, toJSON(z.t, &types.CancelLockParams{
 		LockId: req.LockId,
-		From:   req.From,
 		Data:   emptyData,
 	}))
 }
@@ -352,7 +345,6 @@ func (z *ZetoHelperFungible) spendLockDomainTransaction(ctx context.Context, req
 	emptyData := pldtypes.HexBytes{}
 	return NewDomainTransactionHelper(ctx, z.t, z.rpc, z.Address, fn, toJSON(z.t, &types.SpendLockParams{
 		LockId: req.LockId,
-		From:   req.From,
 		Data:   emptyData,
 	}))
 }

@@ -46,7 +46,6 @@ func TestSpendLockValidateParams_WireJSON(t *testing.T) {
 	emptyData := pldtypes.HexBytes{}
 	params := types.SpendLockParams{
 		LockId: lockID,
-		From:   "alice@node",
 		Data:   emptyData,
 	}
 	paramsJSON, err := json.Marshal(&params)
@@ -56,7 +55,6 @@ func TestSpendLockValidateParams_WireJSON(t *testing.T) {
 	sp, ok := parsed.(*types.SpendLockParams)
 	require.True(t, ok)
 	assert.Equal(t, lockID, sp.LockId)
-	assert.Equal(t, "alice@node", sp.From)
 }
 
 func strPtr(s string) *string { return &s }
@@ -66,7 +64,7 @@ func TestSpendLockInitAndEndorse(t *testing.T) {
 	h := NewSpendLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, nil, nil)
 	tx := &types.ParsedTransaction{
 		Transaction: &prototk.TransactionSpecification{From: "alice@node"},
-		Params:      &types.SpendLockParams{From: "alice@node"},
+		Params:      &types.SpendLockParams{},
 	}
 	res, err := h.Init(ctx, tx, &prototk.InitTransactionRequest{})
 	require.NoError(t, err)
@@ -93,7 +91,7 @@ func TestSpendLockValidateParams_UnmarshalError(t *testing.T) {
 func TestSpendLockAssemble_UsesSpendOperation(t *testing.T) {
 	h := &spendLockHandler{unlockCommon: *newTestUnlockCommon(t, testUnlockLockInfo(t), testUnlockCoins())}
 	tx, req := testUnlockAssembleTx(&h.unlockCommon, constants.TOKEN_ANON_NULLIFIER)
-	tx.Params = &types.SpendLockParams{LockId: testUnlockLockID, From: "spender@node"}
+	tx.Params = &types.SpendLockParams{LockId: testUnlockLockID}
 	res, err := h.Assemble(t.Context(), tx, req)
 	require.NoError(t, err)
 	require.Len(t, res.AssembledTransaction.OutputStates, 1)
@@ -103,7 +101,7 @@ func TestSpendLockAssemble_UsesSpendOperation(t *testing.T) {
 func TestSpendLockPrepare_UsesSpendOperation(t *testing.T) {
 	h := &spendLockHandler{unlockCommon: *newTestUnlockCommon(t, testUnlockLockInfo(t), testUnlockCoins())}
 	tx := testUnlockPrepareTx(constants.TOKEN_ANON, types.ZetoVariant_V1)
-	tx.Params = &types.SpendLockParams{LockId: testUnlockLockID, From: "spender@node"}
+	tx.Params = &types.SpendLockParams{LockId: testUnlockLockID}
 	res, err := h.Prepare(t.Context(), tx, testUnlockPrepareReq(t, nil))
 	require.NoError(t, err)
 	var fn abiJSONFields

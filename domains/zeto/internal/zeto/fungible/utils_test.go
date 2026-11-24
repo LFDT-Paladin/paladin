@@ -97,7 +97,6 @@ func TestCancelRecipientsForLockInfo(t *testing.T) {
 func TestSpendRecipientsForLockInfo(t *testing.T) {
 	amt := pldtypes.Uint64ToUint256(1)
 	parsed, err := spendRecipientsForLockInfo(t.Context(), &types.CreateLockParams{
-		From: "controller",
 		Recipients: []*types.FungibleTransferParamEntry{
 			{To: "controller", Amount: amt},
 		},

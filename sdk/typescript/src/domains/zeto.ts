@@ -34,16 +34,14 @@ export const zetoConstructorABIWithVariant = {
   ],
 };
 
+// The lock is created by, and over the tokens of, the transaction sender.
 export interface ZetoCreateLockParams {
-  from: string;
   recipients: ZetoTransfer[];
-  unlockData: string;
   data: string;
 }
 
 export interface ZetoSpendLockParams {
   lockId: string;
-  from: string;
   data: string;
 }
 
@@ -302,9 +300,7 @@ export class ZetoInstance {
         to: this.address,
         from: from.lookup,
         data: {
-          from: data.from,
           recipients: data.recipients.map((t) => ({ ...t, to: t.to.lookup })),
-          unlockData: data.unlockData,
           data: data.data,
         },
       })

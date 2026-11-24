@@ -42,6 +42,7 @@ const (
 	stateID4         = "0x1234567890123456789012345678901234567890123456789012345678901234"
 	infoStateID      = "0x1a2b3c4d5e6f7081928374655647382910a1b2c3d4e5f6071827364556677889"
 	otherInfoStateID = "0x1a2b3c4d5e6f7081928374655647382910a1b2c3d4e5f607182736455667788a"
+	thirdInfoStateID = "0x1a2b3c4d5e6f7081928374655647382910a1b2c3d4e5f607182736455667788b"
 )
 
 var (
@@ -197,8 +198,46 @@ func TestBuildReceiptChangeCarriesNoData(t *testing.T) {
 	}, receipt.Transfers)
 }
 
+// spendLock records one info state per recipient with that recipient's own data, then one with the operation's data.
+// The per-recipient states line up with the transfers by position, and the operation's data, last, never lands on one.
+func TestBuildReceiptSpendLockData(t *testing.T) {
+	// the sender sees every info state
+	receipt := buildTestReceipt(t, newReceiptTestZeto(), &prototk.BuildReceiptRequest{
+		InfoStates: []*prototk.EndorsableState{
+			infoState(infoStateID, "0xdeadbeef"),
+			infoState(otherInfoStateID, "0xfeedface"),
+			infoState(thirdInfoStateID, "0xabcd"), // the spendLock's own data
+		},
+		InputStates: []*prototk.EndorsableState{
+			coinState(stateID1, owner1, 100, true),
+		},
+		OutputStates: []*prototk.EndorsableState{
+			coinState(stateID2, owner2, 40, false),
+			coinState(stateID3, owner3, 60, false),
+		},
+	})
+	assert.Equal(t, []*types.ReceiptTransfer{
+		{From: owner1, To: owner2, Amount: pldtypes.Int64ToInt256(40), Data: pldtypes.MustParseHexBytes("0xdeadbeef")},
+		{From: owner1, To: owner3, Amount: pldtypes.Int64ToInt256(60), Data: pldtypes.MustParseHexBytes("0xfeedface")},
+	}, receipt.Transfers)
+
+	// a recipient only holds its own info state and the operation's, and only its own coin
+	receipt = buildTestReceipt(t, newReceiptTestZeto(), &prototk.BuildReceiptRequest{
+		InfoStates: []*prototk.EndorsableState{
+			infoState(otherInfoStateID, "0xfeedface"),
+			infoState(thirdInfoStateID, "0xabcd"),
+		},
+		OutputStates: []*prototk.EndorsableState{
+			coinState(stateID3, owner3, 60, false),
+		},
+	})
+	require.Len(t, receipt.Transfers, 1)
+	assert.Equal(t, pldtypes.MustParseHexBytes("0xfeedface"), receipt.Transfers[0].Data)
+}
+
 func TestBuildReceiptNoTopLevelData(t *testing.T) {
-	// None of Zeto's methods take a top-level data parameter, so the receipt must not report one
+	// Data is reported per transfer only. The lock operations' own data is recorded as a private info state, but the
+	// receipt does not report a top-level data
 	res, err := newReceiptTestZeto().buildReceipt(context.Background(), &prototk.BuildReceiptRequest{
 		InfoStates:   []*prototk.EndorsableState{infoState(infoStateID, "0xdeadbeef")},
 		OutputStates: []*prototk.EndorsableState{coinState(stateID1, owner1, 10, false)},

@@ -416,7 +416,7 @@ func (z *Zeto) GetHandler(method, tokenName string, variant types.ZetoVariant) t
 		if isV0 {
 			return nil
 		}
-		return fungible.NewCreateLockHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema, z.lockInfoSchema)
+		return fungible.NewCreateLockHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema, z.dataSchema, z.lockInfoSchema)
 	case types.METHOD_SPEND_LOCK:
 		if isV0 {
 			return nil

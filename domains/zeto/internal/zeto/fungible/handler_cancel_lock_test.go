@@ -34,13 +34,12 @@ func TestCancelLockValidateParams(t *testing.T) {
 	ctx := context.Background()
 	h := NewCancelLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, nil, &prototk.StateSchema{Id: "lock_info"})
 	lockID := pldtypes.MustParseBytes32("0x" + strings.Repeat("22", 32))
-	paramsJSON := `{"lockId":"` + lockID.HexString0xPrefix() + `","from":"alice@node","data":"0x"}`
+	paramsJSON := `{"lockId":"` + lockID.HexString0xPrefix() + `","data":"0x"}`
 	parsed, err := h.ValidateParams(ctx, &types.DomainInstanceConfig{}, paramsJSON)
 	require.NoError(t, err)
 	cp, ok := parsed.(*types.CancelLockParams)
 	require.True(t, ok)
 	assert.Equal(t, lockID, cp.LockId)
-	assert.Equal(t, "alice@node", cp.From)
 }
 
 func TestGetCancelLockABI_V1UsesLockableCapability(t *testing.T) {
@@ -57,7 +56,7 @@ func TestCancelLockInitAndEndorse(t *testing.T) {
 	h := NewCancelLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, nil, nil)
 	tx := &types.ParsedTransaction{
 		Transaction: &prototk.TransactionSpecification{From: "alice@node"},
-		Params:      &types.CancelLockParams{From: "alice@node"},
+		Params:      &types.CancelLockParams{},
 	}
 	res, err := h.Init(ctx, tx, &prototk.InitTransactionRequest{})
 	require.NoError(t, err)
@@ -84,7 +83,7 @@ func TestCancelLockValidateParams_UnmarshalError(t *testing.T) {
 func TestCancelLockAssemble_UsesCancelOperation(t *testing.T) {
 	h := &cancelLockHandler{unlockCommon: *newTestUnlockCommon(t, testUnlockLockInfo(t), testUnlockCoins())}
 	tx, req := testUnlockAssembleTx(&h.unlockCommon, constants.TOKEN_ANON_NULLIFIER)
-	tx.Params = &types.CancelLockParams{LockId: testUnlockLockID, From: "spender@node"}
+	tx.Params = &types.CancelLockParams{LockId: testUnlockLockID}
 	res, err := h.Assemble(t.Context(), tx, req)
 	require.NoError(t, err)
 	require.Len(t, res.AssembledTransaction.OutputStates, 1)
@@ -94,7 +93,7 @@ func TestCancelLockAssemble_UsesCancelOperation(t *testing.T) {
 func TestCancelLockPrepare_UsesCancelOperation(t *testing.T) {
 	h := &cancelLockHandler{unlockCommon: *newTestUnlockCommon(t, testUnlockLockInfo(t), testUnlockCoins())}
 	tx := testUnlockPrepareTx(constants.TOKEN_ANON, types.ZetoVariant_V1)
-	tx.Params = &types.CancelLockParams{LockId: testUnlockLockID, From: "spender@node"}
+	tx.Params = &types.CancelLockParams{LockId: testUnlockLockID}
 	res, err := h.Prepare(t.Context(), tx, testUnlockPrepareReq(t, nil))
 	require.NoError(t, err)
 	var fn abiJSONFields

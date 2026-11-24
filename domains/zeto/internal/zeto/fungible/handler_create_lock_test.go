@@ -106,34 +106,31 @@ func TestCreateLockRecipientsTotal(t *testing.T) {
 
 func TestCreateLockValidateParams(t *testing.T) {
 	ctx := context.Background()
-	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "lock_info"})
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "data"}, &prototk.StateSchema{Id: "lock_info"})
 	_, err := h.ValidateParams(ctx, &types.DomainInstanceConfig{}, "bad")
 	require.Error(t, err)
 
-	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"from":"alice@node","recipients":[]}`)
+	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"recipients":[]}`)
 	require.Error(t, err)
 
-	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"from":"alice@node","recipients":[{"to":"bob@node","amount":1}]}`)
+	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"recipients":[{"to":"bob@node","amount":1}]}`)
 	require.NoError(t, err)
 
-	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"from":"alice@node","recipients":[{"to":"bob@node","amount":0}]}`)
-	require.Error(t, err)
-
-	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"from":"","recipients":[{"to":"bob@node","amount":1}]}`)
+	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"recipients":[{"to":"bob@node","amount":0}]}`)
 	require.Error(t, err)
 
 	tooLarge := new(big.Int).Exp(big.NewInt(2), big.NewInt(100), nil)
 	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, fmt.Sprintf(
-		`{"from":"alice@node","recipients":[{"to":"bob@node","amount":%s}]}`, tooLarge.String()))
+		`{"recipients":[{"to":"bob@node","amount":%s}]}`, tooLarge.String()))
 	require.Error(t, err)
 
-	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"from":"alice@node","recipients":[{"to":"","amount":1}]}`)
+	_, err = h.ValidateParams(ctx, &types.DomainInstanceConfig{}, `{"recipients":[{"to":"","amount":1}]}`)
 	require.Error(t, err)
 }
 
 func TestCreateLockInitAndEndorse(t *testing.T) {
 	ctx := context.Background()
-	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, nil)
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "data"}, nil)
 	tx := &types.ParsedTransaction{
 		Transaction: &prototk.TransactionSpecification{From: "alice@node"},
 		Params: &types.CreateLockParams{
@@ -149,7 +146,7 @@ func TestCreateLockInitAndEndorse(t *testing.T) {
 }
 
 func TestCreateLockInit_QualifiesRecipients(t *testing.T) {
-	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, nil)
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "data"}, nil)
 	tx := &types.ParsedTransaction{
 		Transaction: &prototk.TransactionSpecification{From: "alice@node1"},
 		Params: &types.CreateLockParams{
@@ -163,7 +160,7 @@ func TestCreateLockInit_QualifiesRecipients(t *testing.T) {
 }
 
 func TestCreateLockInit_InvalidRecipient(t *testing.T) {
-	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, nil)
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "data"}, nil)
 	tx := &types.ParsedTransaction{
 		Transaction: &prototk.TransactionSpecification{From: "alice@node1"},
 		Params: &types.CreateLockParams{
@@ -185,7 +182,7 @@ func TestCreateLockPrepare_EncodesCreateArgs(t *testing.T) {
 	infoJSON, err := json.Marshal(&info)
 	require.NoError(t, err)
 
-	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "lock_info"})
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "data"}, &prototk.StateSchema{Id: "lock_info"})
 	proofReq := corepb.ProvingResponse{
 		Proof: &corepb.SnarkProof{
 			A: []string{"0x01", "0x02"},
@@ -203,7 +200,7 @@ func TestCreateLockPrepare_EncodesCreateArgs(t *testing.T) {
 			TokenName:   "Zeto_AnonNullifier",
 			Variant: types.ZetoVariant_V1,
 		},
-		Params: &types.CreateLockParams{From: "sender@node", UnlockData: []byte{0x01}},
+		Params: &types.CreateLockParams{Data: []byte{0x01}},
 	}
 	req := &prototk.PrepareTransactionRequest{
 		Transaction: &prototk.TransactionSpecification{TransactionId: "0x" + strings.Repeat("77", 32)},
@@ -226,15 +223,15 @@ func TestCreateLockPrepare_EncodesCreateArgs(t *testing.T) {
 	assert.NotEmpty(t, params["createArgs"])
 	assert.NotEmpty(t, params["spendCommitment"])
 	assert.NotEmpty(t, params["cancelCommitment"])
-	// the outer data is only the Paladin tx metadata: the request's unlockData stays off-chain, in the lock info
-	envelope, err := common.EncodeTransactionData(ctx, req.Transaction, nil)
+	// the outer data is only the Paladin tx metadata
+	envelope, err := common.EncodeTransactionData(ctx, req.Transaction, req.InfoStates)
 	require.NoError(t, err)
 	assert.Equal(t, envelope.HexString0xPrefix(), params["data"])
 }
 
 func TestCreateLockPrepare_BadOutputCoinJSON(t *testing.T) {
 	ctx := t.Context()
-	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "lock_info"})
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "data"}, &prototk.StateSchema{Id: "lock_info"})
 	proofReq := corepb.ProvingResponse{Proof: &corepb.SnarkProof{
 		A: []string{"0x01", "0x02"},
 		B: []*corepb.B_Item{{Items: []string{"0x03", "0x04"}}, {Items: []string{"0x05", "0x06"}}},
@@ -245,7 +242,7 @@ func TestCreateLockPrepare_BadOutputCoinJSON(t *testing.T) {
 	tx := &types.ParsedTransaction{
 		Transaction:  &prototk.TransactionSpecification{From: "sender@node"},
 		DomainConfig: &types.DomainInstanceConfig{TokenName: "Zeto_Anon", Variant: types.ZetoVariant_V1},
-		Params:       &types.CreateLockParams{From: "sender@node", UnlockData: []byte{0x01}},
+		Params:       &types.CreateLockParams{Data: []byte{0x01}},
 	}
 	req := &prototk.PrepareTransactionRequest{
 		Transaction:  &prototk.TransactionSpecification{TransactionId: "0x" + strings.Repeat("77", 32)},
@@ -265,7 +262,7 @@ func TestCreateLockPrepare_InvalidTxID(t *testing.T) {
 	info := types.ZetoLockInfoState{LockID: lockID, SpendCommitment: pldtypes.RandBytes32(), CancelCommitment: pldtypes.RandBytes32()}
 	infoJSON, err := json.Marshal(&info)
 	require.NoError(t, err)
-	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "lock_info"})
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "data"}, &prototk.StateSchema{Id: "lock_info"})
 	proofReq := corepb.ProvingResponse{Proof: &corepb.SnarkProof{
 		A: []string{"0x01", "0x02"},
 		B: []*corepb.B_Item{{Items: []string{"0x03", "0x04"}}, {Items: []string{"0x05", "0x06"}}},
@@ -276,7 +273,7 @@ func TestCreateLockPrepare_InvalidTxID(t *testing.T) {
 	tx := &types.ParsedTransaction{
 		Transaction:  &prototk.TransactionSpecification{From: "sender@node"},
 		DomainConfig: &types.DomainInstanceConfig{TokenName: "Zeto_Anon", Variant: types.ZetoVariant_V1},
-		Params:       &types.CreateLockParams{From: "sender@node"},
+		Params:       &types.CreateLockParams{},
 	}
 	req := &prototk.PrepareTransactionRequest{
 		Transaction: &prototk.TransactionSpecification{TransactionId: "not-a-tx-id"},
@@ -295,7 +292,7 @@ func TestCreateLockPrepare_InvalidTxID(t *testing.T) {
 
 func TestCreateLockPrepare_MissingLockInfoOutput(t *testing.T) {
 	ctx := t.Context()
-	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "lock_info"})
+	h := NewCreateLockHandler("zeto", nil, &prototk.StateSchema{Id: "coin"}, nil, nil, &prototk.StateSchema{Id: "data"}, &prototk.StateSchema{Id: "lock_info"})
 	proofReq := corepb.ProvingResponse{
 		Proof: &corepb.SnarkProof{
 			A: []string{"0x01", "0x02"},
@@ -308,7 +305,7 @@ func TestCreateLockPrepare_MissingLockInfoOutput(t *testing.T) {
 	tx := &types.ParsedTransaction{
 		Transaction:  &prototk.TransactionSpecification{From: "sender@node"},
 		DomainConfig: &types.DomainInstanceConfig{TokenName: "Zeto_AnonNullifier", Variant: types.ZetoVariant_V1},
-		Params:       &types.CreateLockParams{From: "sender@node"},
+		Params:       &types.CreateLockParams{},
 	}
 	req := &prototk.PrepareTransactionRequest{
 		Transaction:  &prototk.TransactionSpecification{TransactionId: "0x" + strings.Repeat("55", 32)},
@@ -325,7 +322,7 @@ func TestCreateLockPrepare_MissingLockInfoOutput(t *testing.T) {
 func TestCreateLockAssemble_MissingVerifiers(t *testing.T) {
 	ctx := context.Background()
 	h := NewCreateLockHandler("zeto", mockLockAssembleCallbacks("", nil),
-		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
 		TransactionId: "0x" + strings.Repeat("56", 32),
@@ -338,7 +335,6 @@ func TestCreateLockAssemble_MissingVerifiers(t *testing.T) {
 			Circuits:  &zetosignerapi.Circuits{types.METHOD_TRANSFER: {Name: "anon", UsesNullifiers: false}},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(1)},
 			},
@@ -359,7 +355,7 @@ func TestCreateLockAssemble_MissingVerifiers(t *testing.T) {
 func TestCreateLockAssemble_BadContractAddress(t *testing.T) {
 	ctx := context.Background()
 	h := NewCreateLockHandler("zeto", mockLockAssembleCallbacks("", nil),
-		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
 		TransactionId: "0x" + strings.Repeat("57", 32),
@@ -372,7 +368,6 @@ func TestCreateLockAssemble_BadContractAddress(t *testing.T) {
 			Circuits:  &zetosignerapi.Circuits{types.METHOD_TRANSFER: {Name: "anon", UsesNullifiers: false}},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(1)},
 			},
@@ -393,7 +388,7 @@ func TestCreateLockAssemble_BadContractAddress(t *testing.T) {
 func TestCreateLockAssemble_MissingRecipientVerifier(t *testing.T) {
 	ctx := context.Background()
 	h := NewCreateLockHandler("zeto", mockLockAssembleCallbacks("", nil),
-		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
 		TransactionId: "0x" + strings.Repeat("58", 32),
@@ -406,7 +401,6 @@ func TestCreateLockAssemble_MissingRecipientVerifier(t *testing.T) {
 			Circuits:  &zetosignerapi.Circuits{types.METHOD_TRANSFER: {Name: "anon", UsesNullifiers: false}},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(1)},
 			},
@@ -426,7 +420,7 @@ func TestCreateLockAssemble_MissingRecipientVerifier(t *testing.T) {
 func TestCreateLockAssemble_InvalidRecipient(t *testing.T) {
 	ctx := context.Background()
 	h := NewCreateLockHandler("zeto", mockLockAssembleCallbacks("", nil),
-		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
 		TransactionId: "0x" + strings.Repeat("59", 32),
@@ -439,7 +433,6 @@ func TestCreateLockAssemble_InvalidRecipient(t *testing.T) {
 			Circuits:  &zetosignerapi.Circuits{types.METHOD_TRANSFER: {Name: "anon", UsesNullifiers: false}},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				{To: "recipient@node@other", Amount: pldtypes.Uint64ToUint256(1)},
 			},
@@ -461,7 +454,7 @@ func TestCreateLockAssemble_NullifierWithRemainder(t *testing.T) {
 	cb := newMerkleNullifierCallbacks("coin", merkleUTXOCoinOwnerBJJ)
 	h := NewCreateLockHandler("zeto", cb,
 		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema,
-		testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+		testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
 		TransactionId: "0x" + strings.Repeat("5b", 32),
@@ -474,7 +467,6 @@ func TestCreateLockAssemble_NullifierWithRemainder(t *testing.T) {
 			Circuits:  &zetosignerapi.Circuits{types.METHOD_TRANSFER: {Name: "anon", UsesNullifiers: true}},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(1)},
 			},
@@ -499,7 +491,7 @@ func TestCreateLockAssemble_NullifierTokenSuccess(t *testing.T) {
 	cb := newMerkleNullifierCallbacks("coin", merkleUTXOCoinOwnerBJJ)
 	h := NewCreateLockHandler("zeto", cb,
 		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema,
-		testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+		testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
 		TransactionId: "0x" + strings.Repeat("5a", 32),
@@ -512,7 +504,6 @@ func TestCreateLockAssemble_NullifierTokenSuccess(t *testing.T) {
 			Circuits:  &zetosignerapi.Circuits{types.METHOD_TRANSFER: {Name: "anon", UsesNullifiers: true}},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(1)},
 			},
@@ -536,7 +527,7 @@ func TestCreateLockAssemble_RevertInsufficientInputs(t *testing.T) {
 	ctx := context.Background()
 	h := NewCreateLockHandler("zeto", mockLockAssembleCallbacks("", map[string]string{
 		"coin-in-1": testCoinJSONAmount(false, "0x01"),
-	}), testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+	}), testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
 		TransactionId: "0x" + strings.Repeat("3f", 32),
@@ -549,7 +540,6 @@ func TestCreateLockAssemble_RevertInsufficientInputs(t *testing.T) {
 			Circuits:  &zetosignerapi.Circuits{types.METHOD_TRANSFER: {Name: "anon", UsesNullifiers: false}},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				nil,
 				{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(100)},
@@ -587,7 +577,7 @@ func (c *createLockRemainderCallbacks) FindAvailableStates(ctx context.Context, 
 func TestCreateLockAssemble_WithRemainderOutput(t *testing.T) {
 	ctx := context.Background()
 	h := NewCreateLockHandler("zeto", &createLockRemainderCallbacks{},
-		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
@@ -605,7 +595,6 @@ func TestCreateLockAssemble_WithRemainderOutput(t *testing.T) {
 			},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(1)},
 			},
@@ -628,7 +617,7 @@ func TestCreateLockAssemble_WithRemainderOutput(t *testing.T) {
 func TestCreateLockAssemble_Success(t *testing.T) {
 	ctx := context.Background()
 	h := NewCreateLockHandler("zeto", mockLockAssembleCallbacks("", nil),
-		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, testAssembleSchemas().LockInfoSchema)
+		testAssembleSchemas().CoinSchema, testAssembleSchemas().MerkleTreeRootSchema, testAssembleSchemas().MerkleTreeNodeSchema, &prototk.StateSchema{Id: "data"}, testAssembleSchemas().LockInfoSchema)
 
 	txSpec := &prototk.TransactionSpecification{
 		From:          "controller@node",
@@ -646,7 +635,6 @@ func TestCreateLockAssemble_Success(t *testing.T) {
 			},
 		},
 		Params: &types.CreateLockParams{
-			From: "controller@node",
 			Recipients: []*types.FungibleTransferParamEntry{
 				{To: "recipient@node", Amount: pldtypes.Uint64ToUint256(1)},
 			},
@@ -669,8 +657,36 @@ func TestCreateLockAssemble_Success(t *testing.T) {
 			},
 		},
 	}
+	tx.Params.(*types.CreateLockParams).Data = pldtypes.MustParseHexBytes("0xabcd")
+	tx.Params.(*types.CreateLockParams).Recipients[0].Data = pldtypes.MustParseHexBytes("0x1234")
 	res, err := h.Assemble(ctx, tx, req)
 	require.NoError(t, err)
 	require.Equal(t, prototk.AssembleTransactionResponse_OK, res.AssemblyResult)
 	assert.NotEmpty(t, res.AttestationPlan)
+
+	// the create data is a private data info state, shared with the sender and the recipients; the recipients' own
+	// data is not shared yet, but kept in the lock info for spendLock
+	var dataStates []*prototk.NewState
+	for _, st := range res.AssembledTransaction.InfoStates {
+		if st.SchemaId == "data" {
+			dataStates = append(dataStates, st)
+		}
+	}
+	require.Len(t, dataStates, 1)
+	var info types.TransactionData
+	require.NoError(t, json.Unmarshal([]byte(dataStates[0].StateDataJson), &info))
+	assert.Equal(t, "0xabcd", info.Data.HexString0xPrefix())
+	assert.Equal(t, []string{"controller@node", "recipient@node"}, dataStates[0].DistributionList)
+	li, err := lockInfoFromOutputStates(ctx, h.stateSchemas.LockInfoSchema, endorsableStates(res.AssembledTransaction.OutputStates))
+	require.NoError(t, err)
+	require.Len(t, li.SpendRecipients, 1)
+	assert.Equal(t, "0x1234", li.SpendRecipients[0].Data.HexString0xPrefix())
+}
+
+func endorsableStates(states []*prototk.NewState) []*prototk.EndorsableState {
+	out := make([]*prototk.EndorsableState, len(states))
+	for i, st := range states {
+		out[i] = &prototk.EndorsableState{SchemaId: st.SchemaId, StateDataJson: st.StateDataJson}
+	}
+	return out
 }

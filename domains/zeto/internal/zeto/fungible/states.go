@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"math/big"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/msgs"
@@ -236,6 +237,34 @@ func prepareTransactionInfoStates(ctx context.Context, data pldtypes.HexBytes, d
 	}
 	newState, err := makeNewInfoState(ctx, infoSchema, newData, distributionList)
 	return []*prototk.NewState{newState}, err
+}
+
+// lockOperationInfoStates builds the private data info states of a createLock, spendLock or cancelLock.
+//
+// When perRecipient is set (spendLock, which transfers the locked value), there is first one info state per recipient
+// with that recipient's own data, shared with the sender and that recipient, as transfer does: receipts match these to
+// the transfers by position. Then there is one info state with the operation's data, shared with the sender and every
+// recipient. It comes last, so that it never shifts the per-recipient states out of line with the transfers.
+func lockOperationInfoStates(ctx context.Context, dataSchema *prototk.StateSchema, sender string, recipients []*types.FungibleTransferParamEntry, perRecipient bool, data pldtypes.HexBytes) ([]*prototk.NewState, error) {
+	infoStates := make([]*prototk.NewState, 0, len(recipients)+1)
+	distribution := []string{sender}
+	for _, r := range recipients {
+		if perRecipient {
+			info, err := prepareTransactionInfoStates(ctx, r.Data, []string{sender, r.To}, dataSchema)
+			if err != nil {
+				return nil, err
+			}
+			infoStates = append(infoStates, info...)
+		}
+		if !slices.Contains(distribution, r.To) {
+			distribution = append(distribution, r.To)
+		}
+	}
+	info, err := prepareTransactionInfoStates(ctx, data, distribution, dataSchema)
+	if err != nil {
+		return nil, err
+	}
+	return append(infoStates, info...), nil
 }
 
 // loadCoinStatesByIDs loads fungible coin states by Paladin state id (.id), in the same order as stateIDs.

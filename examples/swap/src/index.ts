@@ -218,7 +218,6 @@ async function main(): Promise<boolean> {
   receipt = await zetoCash
     .using(paladin3)
     .createLock(investor2, {
-      from: investor2.lookup,
       recipients: [
         {
           to: investor1,
@@ -226,7 +225,6 @@ async function main(): Promise<boolean> {
           data: "0x",
         },
       ],
-      unlockData: "0x",
       data: "0x",
     })
     .waitForReceipt(DEFAULT_POLL_TIMEOUT);
@@ -259,7 +257,6 @@ async function main(): Promise<boolean> {
   logger.log("Preparing cash transfer...");
   const txID = await zetoCash.using(paladin3).prepareSpendLock(investor2, {
     lockId: cashLockId,
-    from: investor2.lookup,
     data: "0x",
   }).id;
 

@@ -42,7 +42,7 @@ func (h *spendLockHandler) ValidateParams(ctx context.Context, config *types.Dom
 	if err := json.Unmarshal([]byte(params), &p); err != nil {
 		return nil, err
 	}
-	if err := validateLockUnlockParams(ctx, p.LockId, p.From); err != nil {
+	if err := validateLockUnlockParams(ctx, p.LockId); err != nil {
 		return nil, err
 	}
 	return &p, nil

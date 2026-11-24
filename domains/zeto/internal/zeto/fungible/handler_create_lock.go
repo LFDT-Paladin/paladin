@@ -75,7 +75,7 @@ type zetoCreateLockArgsWireJSON struct {
 	Proof         string   `json:"proof"`
 }
 
-func NewCreateLockHandler(name string, callbacks plugintk.DomainCallbacks, coinSchema, merkleTreeRootSchema, merkleTreeNodeSchema, lockInfoSchema *pb.StateSchema) *createLockHandler {
+func NewCreateLockHandler(name string, callbacks plugintk.DomainCallbacks, coinSchema, merkleTreeRootSchema, merkleTreeNodeSchema, dataSchema, lockInfoSchema *pb.StateSchema) *createLockHandler {
 	return &createLockHandler{
 		baseHandler: baseHandler{
 			name: name,
@@ -83,6 +83,7 @@ func NewCreateLockHandler(name string, callbacks plugintk.DomainCallbacks, coinS
 				CoinSchema:           coinSchema,
 				MerkleTreeRootSchema: merkleTreeRootSchema,
 				MerkleTreeNodeSchema: merkleTreeNodeSchema,
+				DataSchema:           dataSchema,
 				LockInfoSchema:       lockInfoSchema,
 			},
 		},
@@ -108,9 +109,6 @@ func (h *createLockHandler) ValidateParams(ctx context.Context, config *types.Do
 	var p types.CreateLockParams
 	if err := json.Unmarshal([]byte(params), &p); err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorUnmarshalLockParams, err)
-	}
-	if strings.TrimSpace(p.From) == "" {
-		return nil, i18n.NewError(ctx, msgs.MsgErrorValidateFuncParams, "parameter 'from' is required")
 	}
 	if len(p.Recipients) == 0 {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorValidateFuncParams, "parameter 'recipients' is required")
@@ -302,6 +300,13 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 	if err != nil {
 		return nil, err
 	}
+	// The create operation's data, shared privately with the sender and the recipients. The recipients' own data is
+	// kept in the lock info, and shared with each of them when the lock is spent.
+	dataInfoStates, err := lockOperationInfoStates(ctx, h.stateSchemas.DataSchema, tx.Transaction.From, spendRecipients, false, params.Data)
+	if err != nil {
+		return nil, err
+	}
+	assembledInfoStates = append(assembledInfoStates, dataInfoStates...)
 	proposedCancelOutputs, err := coinHashes(ctx, proposedCancelCoins)
 	if err != nil {
 		return nil, err
@@ -329,7 +334,6 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 		CancelData:       zetoLockOperationData,
 		CancelCommitment: cancelCommitment,
 		CancelRecipients: cancelRecipientsForLockInfo(tx.Transaction.From, &lockedTotalHex),
-		UnlockData:       append(pldtypes.HexBytes(nil), params.UnlockData...),
 	}
 	lockInfoState, err := makeNewLockInfoState(ctx, h.stateSchemas.LockInfoSchema, lockInfo, []string{tx.Transaction.From})
 	if err != nil {
@@ -425,7 +429,7 @@ func (h *createLockHandler) Prepare(ctx context.Context, tx *types.ParsedTransac
 	}
 	lockedOutputs = trimZeroUtxos(lockedOutputs)
 
-	data, err := common.EncodeTransactionData(ctx, req.Transaction, nil)
+	data, err := common.EncodeTransactionData(ctx, req.Transaction, req.InfoStates)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorEncodeTxData, err)
 	}
@@ -467,8 +471,7 @@ func (h *createLockHandler) Prepare(ctx context.Context, tx *types.ParsedTransac
 		"spendCommitment":  lockInfo.SpendCommitment.HexString0xPrefix(),
 		"cancelCommitment": lockInfo.CancelCommitment.HexString0xPrefix(),
 		// ILockableCapability.createLock outer `data`: only the Paladin tx metadata, which the ZetoLockCreated event
-		// handler decodes. The contract just emits it, so the request's unlockData is not sent: it is kept off-chain in
-		// the lock info state. ZetoCreateLockArgs live only in createArgs.
+		// handler decodes. ZetoCreateLockArgs live only in createArgs.
 		"data": pldtypes.HexBytes(data).HexString0xPrefix(),
 	}
 

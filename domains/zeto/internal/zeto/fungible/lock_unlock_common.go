@@ -71,8 +71,10 @@ type zetoSpendLockArgsWireJSON struct {
 
 // unlockOperation selects which of the two outcomes pinned in the lock info at createLock a transaction carries out
 type unlockOperation struct {
-	outputs                func(li *types.ZetoLockInfoState) []pldtypes.HexUint256
-	recipients             func(li *types.ZetoLockInfoState) []*types.FungibleTransferParamEntry
+	outputs    func(li *types.ZetoLockInfoState) []pldtypes.HexUint256
+	recipients func(li *types.ZetoLockInfoState) []*types.FungibleTransferParamEntry
+	// whether each recipient gets a data info state with its own data (see lockOperationInfoStates)
+	perRecipientData       bool
 	data                   func(li *types.ZetoLockInfoState) pldtypes.HexBytes
 	emptyOutputsError      i18n.ErrorMessageKey
 	missingRecipientsError i18n.ErrorMessageKey
@@ -83,6 +85,7 @@ type unlockOperation struct {
 var spendLockOperation = &unlockOperation{
 	outputs:                func(li *types.ZetoLockInfoState) []pldtypes.HexUint256 { return li.SpendOutputs },
 	recipients:             func(li *types.ZetoLockInfoState) []*types.FungibleTransferParamEntry { return li.SpendRecipients },
+	perRecipientData:       true, // spending transfers the locked value to the recipients
 	data:                   func(li *types.ZetoLockInfoState) pldtypes.HexBytes { return li.SpendData },
 	emptyOutputsError:      msgs.MsgErrorLockInfoEmptySpendOutputs,
 	missingRecipientsError: msgs.MsgErrorLockInfoMissingSpendRecipients,
@@ -93,6 +96,7 @@ var spendLockOperation = &unlockOperation{
 var cancelLockOperation = &unlockOperation{
 	outputs:                func(li *types.ZetoLockInfoState) []pldtypes.HexUint256 { return li.CancelOutputs },
 	recipients:             func(li *types.ZetoLockInfoState) []*types.FungibleTransferParamEntry { return li.CancelRecipients },
+	perRecipientData:       false, // cancelling returns the locked value to its owner
 	data:                   func(li *types.ZetoLockInfoState) pldtypes.HexBytes { return li.CancelData },
 	emptyOutputsError:      msgs.MsgErrorLockInfoEmptyCancelOutputs,
 	missingRecipientsError: msgs.MsgErrorLockInfoMissingCancelRecipients,
@@ -167,10 +171,18 @@ func recipientsFromLockInfo(ctx context.Context, li *types.ZetoLockInfoState, op
 	return recipients, nil
 }
 
-func validateLockUnlockParams(ctx context.Context, lockID pldtypes.Bytes32, from string) error {
-	if strings.TrimSpace(from) == "" {
-		return i18n.NewError(ctx, msgs.MsgErrorValidateFuncParams, "parameter 'from' is required")
+// lockOperationRequestData returns the data parameter of a spendLock or cancelLock request.
+func lockOperationRequestData(tx *types.ParsedTransaction) pldtypes.HexBytes {
+	switch p := tx.Params.(type) {
+	case *types.SpendLockParams:
+		return p.Data
+	case *types.CancelLockParams:
+		return p.Data
 	}
+	return nil
+}
+
+func validateLockUnlockParams(ctx context.Context, lockID pldtypes.Bytes32) error {
 	if lockID.IsZero() {
 		return i18n.NewError(ctx, msgs.MsgErrorValidateFuncParams, "parameter 'lockId' is required")
 	}
@@ -318,11 +330,16 @@ func (h *unlockCommon) assemble(ctx context.Context, tx *types.ParsedTransaction
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}
 
+	infoStates, err := lockOperationInfoStates(ctx, h.stateSchemas.DataSchema, tx.Transaction.From, recipients, op.perRecipientData, lockOperationRequestData(tx))
+	if err != nil {
+		return nil, err
+	}
 	return &pb.AssembleTransactionResponse{
 		AssemblyResult: pb.AssembleTransactionResponse_OK,
 		AssembledTransaction: &prototk.AssembledTransaction{
 			InputStates:  inputStates.states,
 			OutputStates: outputStates, // nullifier specs only; reuses pre-pinned state ids from createLock
+			InfoStates:   infoStates,
 		},
 		AttestationPlan: []*pb.AttestationRequest{
 			{

@@ -202,8 +202,8 @@ export interface IZetoDomainReceipt {
     lockedInputs?: IReceiptState<IZetoCoin>[];
     lockedOutputs?: IReceiptState<IZetoCoin>[];
   };
-  // No top-level data: none of Zeto's methods take a top-level data parameter. Data is supplied per
-  // transfer entry, so it is reported on the individual transfers.
+  // No top-level data: data is reported on the individual transfers. The lock operations' own data is recorded
+  // as a private data info state, but not reported here.
   transfers?: IZetoReceiptTransfer[];
 }
 
