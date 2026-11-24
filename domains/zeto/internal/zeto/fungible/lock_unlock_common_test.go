@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -733,6 +734,56 @@ func TestUnlockPrepare_V1EncodesOperationArgs(t *testing.T) {
 			assert.Empty(t, tc.op.data(li))
 			assert.False(t, bytes.Contains(pldtypes.MustParseHexBytes(argsHex), []byte(tc.recipient)),
 				"%s must not carry the recipient %s", tc.op.argsParam, tc.recipient)
+		})
+	}
+}
+
+// A spend to more than two recipients needs the 10-wide (batch) circuit even though a lock has a single locked input.
+// Prepare must size the outputs like assemble sized the proof, by inputs and outputs, or it truncates them to two:
+// both when they are read from the pinned outputs and when they come back as output states (nullifier tokens).
+func TestUnlockPrepare_SpendToMoreThanTwoRecipients(t *testing.T) {
+	ids := []string{"0x" + strings.Repeat("b1", 32), "0x" + strings.Repeat("b2", 32), "0x" + strings.Repeat("b3", 32)}
+	li := testUnlockLockInfo(t)
+	li.SpendOutputs = testCommitments(ids...)
+	coinsByID := testUnlockCoins()
+	var expected []string
+	var outputStates []*prototk.EndorsableState
+	for i, id := range ids {
+		coinJSON := fmt.Sprintf(`{"salt":"0x1%d","owner":"%s","amount":"0x01","locked":false}`, i, testCoinOwnerBJJ)
+		coinsByID[id] = coinJSON
+		coin, err := makeCoin(coinJSON)
+		require.NoError(t, err)
+		hash, err := coin.Hash(t.Context())
+		require.NoError(t, err)
+		expected = append(expected, hash.Int().String())
+		outputStates = append(outputStates, &prototk.EndorsableState{SchemaId: "coin", StateDataJson: coinJSON})
+	}
+
+	for _, tc := range []struct {
+		name         string
+		outputStates []*prototk.EndorsableState
+	}{
+		{"pinned outputs", nil},
+		{"output states", outputStates},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTestUnlockCommon(t, li, coinsByID)
+			req := testUnlockPrepareReq(t, nil)
+			req.OutputStates = tc.outputStates
+			res, err := h.prepare(t.Context(), testUnlockPrepareTx(constants.TOKEN_ANON, types.ZetoVariant_V1), req, spendLockOperation, testUnlockLockID)
+			require.NoError(t, err)
+
+			var params map[string]any
+			require.NoError(t, json.Unmarshal([]byte(res.Transaction.ParamsJson), &params))
+			decoded, err := zetoSpendLockArgsTupleABI.DecodeABIData(pldtypes.MustParseHexBytes(params["spendArgs"].(string)), 0)
+			require.NoError(t, err)
+			j, err := decoded.Children[0].JSON()
+			require.NoError(t, err)
+			var args struct {
+				Outputs []string `json:"outputs"`
+			}
+			require.NoError(t, json.Unmarshal(j, &args))
+			assert.Equal(t, expected, args.Outputs, "every recipient's output is sent, in order")
 		})
 	}
 }

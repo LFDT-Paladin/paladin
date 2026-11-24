@@ -404,11 +404,14 @@ func (h *unlockCommon) prepare(ctx context.Context, tx *types.ParsedTransaction,
 		return nil, i18n.NewError(ctx, msgs.MsgErrorUnmarshalProvingRes, err)
 	}
 
-	inputSize := common.GetInputSize(len(req.InputStates))
 	li, err := h.loadLockInfo(ctx, lockID, req.StateQueryContext)
 	if err != nil {
 		return nil, err
 	}
+	// Size by both the locked inputs and the pinned outputs, exactly as assemble sized the proof (see
+	// formatTransferProvingRequest): sizing by the inputs alone (a lock has one locked output) would truncate the
+	// outputs of a spend to more than two recipients, so they no longer match the proof or the spend commitment.
+	inputSize := common.GetCircuitSize(len(li.LockedOutputs), len(op.outputs(li)))
 	data, err := common.EncodeTransactionData(ctx, req.Transaction, req.InfoStates)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorEncodeTxData, err)

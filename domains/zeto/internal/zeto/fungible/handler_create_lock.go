@@ -391,12 +391,6 @@ func (h *createLockHandler) Prepare(ctx context.Context, tx *types.ParsedTransac
 		return nil, i18n.NewError(ctx, msgs.MsgErrorUnmarshalProvingRes, err)
 	}
 
-	inputSize := common.GetInputSize(len(req.InputStates))
-	inputs, err := utxosFromInputStates(ctx, req.InputStates, inputSize)
-	if err != nil {
-		return nil, err
-	}
-
 	var remainderOutputStates []*pb.EndorsableState
 	var lockedOutputStates []*pb.EndorsableState
 	coinSchemaID := h.stateSchemas.CoinSchema.Id
@@ -415,6 +409,13 @@ func (h *createLockHandler) Prepare(ctx context.Context, tx *types.ParsedTransac
 		} else {
 			remainderOutputStates = append(remainderOutputStates, state)
 		}
+	}
+
+	// Size by both the inputs and the coin outputs, as assemble sized the proof (the lock-info output is not a coin)
+	inputSize := common.GetCircuitSize(len(req.InputStates), len(remainderOutputStates)+len(lockedOutputStates))
+	inputs, err := utxosFromInputStates(ctx, req.InputStates, inputSize)
+	if err != nil {
+		return nil, err
 	}
 
 	remainderOutputs, err := utxosFromOutputStates(ctx, remainderOutputStates, inputSize)
