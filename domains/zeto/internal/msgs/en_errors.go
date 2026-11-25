@@ -191,4 +191,5 @@ var (
 	MsgErrorLoadCircuit                      = pde("PD210163", "Failed to load artifacts for circuit %s at Zeto variant %s")
 	MsgZetoUnknownDomainConfigGeneration     = pde("PD210164", "Unknown Zeto domain config generation %s in header %s")
 	MsgZetoVariantExceedsConfigHeader        = pde("PD210165", "Zeto variant %s exceeds the maximum %s the domain config header can carry")
+	MsgErrorMissingKycProofExtras            = pde("PD210166", "Proving request extras are missing the identities (KYC) Merkle proof")
 )

@@ -64,6 +64,7 @@ var snakeToCamelMap = map[string]string{
 	"zeto_g16_anon_nullifier_kyc_transfer_locked": "zetoG16AnonNullifierKycTransferLocked",
 	"zeto_g16_anon_nullifier_kyc_transfer_locked_batch": "zetoG16AnonNullifierKycTransferLockedBatch",
 	"zeto_g16_deposit":                  "zetoG16Deposit",
+	"zeto_g16_deposit_kyc":              "zetoG16DepositKyc",
 	"zeto_g16_withdraw":                 "zetoG16Withdraw",
 	"zeto_g16_withdraw_batch":           "zetoG16WithdrawBatch",
 	"zeto_g16_withdraw_nullifier":       "zetoG16WithdrawNullifier",

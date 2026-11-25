@@ -325,7 +325,14 @@ func calculateWitness(ctx context.Context, circuit *zetosignerapi.Circuit, commo
 func newWitnessInputs(tokenType pb.TokenType, circuit *zetosignerapi.Circuit, extras interface{}) (witnessInputs, error) {
 	switch circuit.Type {
 	case zetosignerapi.Deposit:
-		return &wtns.DepositWitnessInputs{}, nil
+		if !circuit.UsesKyc {
+			return &wtns.DepositWitnessInputs{}, nil
+		}
+		kycExtras, err := extrasAs[*pb.ProvingRequestExtras_NullifiersKyc](extras, "deposit kyc")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.DepositKycWitnessInputs{Extras: kycExtras}, nil
 	case zetosignerapi.Withdraw:
 		if !circuit.UsesNullifiers {
 			return &wtns.WithdrawWitnessInputs{}, nil

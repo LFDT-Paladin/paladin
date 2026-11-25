@@ -68,6 +68,9 @@
     "zeto_g16_deposit": {
         "filename": "test/e2e/abis/zeto/Groth16Verifier_Deposit.json"
     },
+    "zeto_g16_deposit_kyc": {
+        "filename": "test/e2e/abis/zeto/Groth16Verifier_DepositKyc.json"
+    },
     "zeto_g16_withdraw": {
         "filename": "test/e2e/abis/zeto/Groth16Verifier_Withdraw.json"
     },

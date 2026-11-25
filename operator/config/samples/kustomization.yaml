@@ -30,6 +30,7 @@ resources:
   - core_v1alpha1_smartcontractdeployment_zeto_factory.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_factory_proxy.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_deposit.yaml
+  - core_v1alpha1_smartcontractdeployment_zeto_g16_deposit_kyc.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_withdraw.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_withdraw_batch.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_withdraw_nullifier.yaml

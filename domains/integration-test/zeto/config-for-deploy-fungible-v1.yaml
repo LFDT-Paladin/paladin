@@ -158,17 +158,21 @@ contracts:
     - name: Groth16Verifier_AnonNullifierKycTransferLockedBatch
       abiAndBytecode:
         path: ./helpers/abis/zkp/v0.5.1/Groth16Verifier_AnonNullifierKycTransferLockedBatch.json
+    - name: Groth16Verifier_DepositKyc
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/Groth16Verifier_DepositKyc.json
     - name: Zeto_AnonNullifierKyc
       verifier: Groth16Verifier_AnonNullifierKycTransfer
       batchVerifier: Groth16Verifier_AnonNullifierKycTransferBatch
-      depositVerifier: Groth16Verifier_Deposit
+      depositVerifier: Groth16Verifier_DepositKyc
       withdrawVerifier: Groth16Verifier_WithdrawNullifier
       batchWithdrawVerifier: Groth16Verifier_WithdrawNullifierBatch
       lockVerifier: Groth16Verifier_AnonNullifierKycTransferLocked
       batchLockVerifier: Groth16Verifier_AnonNullifierKycTransferLockedBatch
       circuits:
         deposit:
-          name: deposit
+          name: deposit_kyc
+          usesKyc: true
         withdraw:
           name: withdraw_nullifier
           usesNullifiers: true

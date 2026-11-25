@@ -606,50 +606,20 @@ func TestMakeLeafIndexesFromCoinOwners(t *testing.T) {
 }
 
 // Padded anon transfer witnesses must match zeto-js inflateOwners (duplicate first output owner).
-func TestFormatTransferProvingRequest_KycWithoutNullifiersUsesPaddedDisabledMerkleProof(t *testing.T) {
+// KYC without nullifiers is the KYC tokens' transferLocked circuit, which has no UTXO tree inputs: only the proof
+// that the input and output owners are in the identities (KYC) tree is sent, and the UTXO tree is not loaded.
+func TestFormatTransferProvingRequest_KycWithoutNullifiersSendsOnlyKycProof(t *testing.T) {
 	ctx := context.Background()
-	inputCoins := []*types.ZetoCoin{
-		{
-			Salt:   pldtypes.MustParseHexUint256("0x042fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec"),
-			Owner:  pldtypes.MustParseHexBytes("0x7cdd539f3ed6c283494f47d8481f84308a6d7043087fb6711c9f1df04e2b8025"),
-			Amount: pldtypes.MustParseHexUint256("0x0f"),
-		},
-	}
-	outputCoins := []*types.ZetoCoin{
-		{
-			Salt:   pldtypes.MustParseHexUint256("0x142fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec"),
-			Owner:  pldtypes.MustParseHexBytes("0x8cdd539f3ed6c283494f47d8481f84308a6d7043087fb6711c9f1df04e2b8025"),
-			Amount: pldtypes.MustParseHexUint256("0x0f"),
-		},
-	}
-	circuit := &zetosignerapi.Circuit{UsesKyc: true, UsesNullifiers: false}
+	inputCoin, err := makeCoin(merkleUTXOCoinJSON)
+	require.NoError(t, err)
+	outputCoin, err := makeCoin(`{"salt":"0x142fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec","owner":"0x8cdd539f3ed6c283494f47d8481f84308a6d7043087fb6711c9f1df04e2b8025","amount":"0x0f","locked":false}`)
+	require.NoError(t, err)
 	contractAddress, err := pldtypes.ParseEthAddress("0x1234567890123456789012345678901234567890")
 	require.NoError(t, err)
 
-	data0, _ := json.Marshal(map[string]string{"rootIndex": "0x1234567890123456789012345678901234567890123456789012345678901234"})
-	data1, _ := json.Marshal(map[string]string{
-		"index": "0x5f5d5e50a650a20986d496e6645ea31770758d924796f0dfc5ac2ad234b03e30",
-		"type":  "0x02",
-	})
-	kycCount := 0
-	cb := &domain.MockDomainCallbacks{
-		MockFindAvailableStates: func(ctx context.Context, req *prototk.FindAvailableStatesRequest) (*prototk.FindAvailableStatesResponse, error) {
-			switch kycCount {
-			case 0, 3:
-				kycCount++
-				return &prototk.FindAvailableStatesResponse{States: []*prototk.StoredState{{DataJson: string(data0)}}}, nil
-			case 1, 4:
-				kycCount++
-				return &prototk.FindAvailableStatesResponse{States: []*prototk.StoredState{{DataJson: string(data1)}}}, nil
-			default:
-				kycCount++
-				return &prototk.FindAvailableStatesResponse{}, nil
-			}
-		},
-	}
 	raw, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
 		merkleTreeContext: merkleTreeContext{
-			callbacks:            cb,
+			callbacks:            newMerkleNullifierKycCallbacks("coin"),
 			merkleTreeRootSchema: &prototk.StateSchema{Id: "merkle_tree_root"},
 			merkleTreeNodeSchema: &prototk.StateSchema{Id: "merkle_tree_node"},
 			stateQueryContext:    "testContext",
@@ -657,12 +627,19 @@ func TestFormatTransferProvingRequest_KycWithoutNullifiersUsesPaddedDisabledMerk
 			contractAddress:      contractAddress,
 		},
 		hasher:      common.GetHasher(),
-		inputCoins:  inputCoins,
-		outputCoins: outputCoins,
-		circuit:     circuit,
+		inputCoins:  []*types.ZetoCoin{inputCoin},
+		outputCoins: []*types.ZetoCoin{outputCoin},
+		circuit:     &zetosignerapi.Circuit{UsesKyc: true, UsesNullifiers: false},
 	})
 	require.NoError(t, err)
-	require.NotEmpty(t, raw)
+
+	var provingReq corepb.ProvingRequest
+	require.NoError(t, proto.Unmarshal(raw, &provingReq))
+	var extras corepb.ProvingRequestExtras_NullifiersKyc
+	require.NoError(t, proto.Unmarshal(provingReq.Extras, &extras))
+	require.NotNil(t, extras.SmtKycProof)
+	assert.Len(t, extras.SmtKycProof.MerkleProofs, 3, "the input owner and the two (padded) output owners")
+	assert.Nil(t, extras.SmtUtxoProof)
 }
 
 func TestFormatTransferProvingRequest_paddedOutputOwnersMirrorInflateOwners(t *testing.T) {

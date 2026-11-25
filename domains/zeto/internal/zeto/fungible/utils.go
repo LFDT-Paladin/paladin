@@ -196,24 +196,6 @@ func generateMerkleProofs(ctx context.Context, smtSpec *common.MerkleTreeSpec, i
 	return smtProof, nil
 }
 
-// paddedDisabledMerkleProof builds a fixed-size proof object with every slot disabled. v0.5 spendLock on
-// nullifier+KYC tokens spends locked inputs by commitment (lockVerifier / transferLocked circuit) without
-// nullifier SMT membership for those inputs.
-func paddedDisabledMerkleProof(ctx context.Context, smtSpec *common.MerkleTreeSpec, targetSize int) (*corepb.MerkleProofObject, error) {
-	mtRoot := smtSpec.Tree.Root()
-	mps := make([]*corepb.MerkleProof, targetSize)
-	enabled := make([]bool, targetSize)
-	for i := 0; i < targetSize; i++ {
-		mps[i] = smtSpec.EmptyProof
-		enabled[i] = false
-	}
-	return &corepb.MerkleProofObject{
-		Root:         mtRoot.BigInt().Text(16),
-		MerkleProofs: mps,
-		Enabled:      enabled,
-	}, nil
-}
-
 func makeLeafIndexesFromCoins(ctx context.Context, inputCoins []*types.ZetoCoin, mt core.SparseMerkleTree, hasher utxocore.Hasher) ([]*big.Int, error) {
 	var indexes []*big.Int
 	for _, coin := range inputCoins {
@@ -270,6 +252,17 @@ func makeLeafIndexesFromCoinOwners(ctx context.Context, inputOwner string, outpu
 	}
 	indexes[0] = hash
 	// the rest of the indexes are for the output coins
+	outputIndexes, err := makeLeafIndexesFromOutputOwners(ctx, outputCoins)
+	if err != nil {
+		return nil, err
+	}
+	copy(indexes[1:], outputIndexes)
+	return indexes, nil
+}
+
+// makeLeafIndexesFromOutputOwners returns the identities (KYC) tree leaf index of each output coin's owner.
+func makeLeafIndexesFromOutputOwners(ctx context.Context, outputCoins []*types.ZetoCoin) ([]*big.Int, error) {
+	indexes := make([]*big.Int, len(outputCoins))
 	for i, coin := range outputCoins {
 		pubKey, err := zetosigner.DecodeBabyJubJubPublicKey(coin.Owner.String())
 		if err != nil {
@@ -279,7 +272,7 @@ func makeLeafIndexesFromCoinOwners(ctx context.Context, inputOwner string, outpu
 		if err != nil {
 			return nil, i18n.NewError(ctx, msgs.MsgErrorHashOutputState, err)
 		}
-		indexes[i+1] = hash
+		indexes[i] = hash
 	}
 	return indexes, nil
 }
@@ -418,21 +411,14 @@ func formatTransferProvingRequest(ctx context.Context, r *transferProvingRequest
 		}
 		extras = protoExtras
 	} else if r.circuit.UsesKyc && !r.circuit.UsesNullifiers {
-		mt, err := r.statesTree(ctx, false)
-		if err != nil {
-			return nil, err
-		}
-		smtProofUtxo, err := paddedDisabledMerkleProof(ctx, mt, inputSize)
-		if err != nil {
-			return nil, err
-		}
+		// KYC without nullifiers (the KYC tokens' transferLocked circuit): the circuit has no UTXO tree inputs, so only
+		// the identities (KYC) tree proof is sent
 		smtProofKyc, err := r.smtProofForOwners(ctx, inputOwner, r.outputCoins, inputSize+1)
 		if err != nil {
 			return nil, i18n.NewError(ctx, msgs.MsgErrorGenerateMTP, err)
 		}
 		extrasObj := &corepb.ProvingRequestExtras_NullifiersKyc{
-			SmtUtxoProof: smtProofUtxo,
-			SmtKycProof:  smtProofKyc,
+			SmtKycProof: smtProofKyc,
 		}
 		if r.delegate != "" {
 			extrasObj.Delegate = r.delegate
@@ -487,6 +473,20 @@ func (m *merkleTreeContext) smtProofForOwners(ctx context.Context, inputOwner st
 		return nil, err
 	}
 	indexes, err := makeLeafIndexesFromCoinOwners(ctx, inputOwner, outputCoins)
+	if err != nil {
+		return nil, err
+	}
+	return generateMerkleProofs(ctx, mt, indexes, targetSize)
+}
+
+// smtProofForOutputOwners generates the Merkle proofs that the output coin owners are in the KYC tree, padded to
+// targetSize. Deposit has no input owner, unlike smtProofForOwners.
+func (m *merkleTreeContext) smtProofForOutputOwners(ctx context.Context, outputCoins []*types.ZetoCoin, targetSize int) (*corepb.MerkleProofObject, error) {
+	mt, err := m.kycStatesTree(ctx)
+	if err != nil {
+		return nil, err
+	}
+	indexes, err := makeLeafIndexesFromOutputOwners(ctx, outputCoins)
 	if err != nil {
 		return nil, err
 	}

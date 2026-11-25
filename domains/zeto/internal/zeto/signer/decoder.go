@@ -63,7 +63,8 @@ func decodeProvingRequest(ctx context.Context, payload []byte) (*pb.ProvingReque
 		}
 		return &inputs, &nullifierExtras, nil
 	} else if inputs.Circuit.UsesKyc {
-		// v0.5 spendLock on KYC nullifier tokens: transferLocked circuit with disabled UTXO SMT, KYC proofs only.
+		// KYC proofs only, without nullifiers: the KYC tokens' transferLocked (spendLock / cancelLock) and deposit_kyc
+		// circuits.
 		var kycExtras pb.ProvingRequestExtras_NullifiersKyc
 		err := proto.Unmarshal(inputs.Extras, &kycExtras)
 		if err != nil {

@@ -71,6 +71,26 @@ func TestSmtProofForOwners_Success(t *testing.T) {
 	assert.NotNil(t, proof)
 }
 
+func TestSmtProofForOutputOwners(t *testing.T) {
+	ctx := context.Background()
+	contractAddress, err := pldtypes.ParseEthAddress("0x1234567890123456789012345678901234567890")
+	require.NoError(t, err)
+	mtc := merkleTreeContext{callbacks: newMerkleNullifierKycCallbacks("coin"),
+		merkleTreeRootSchema: &prototk.StateSchema{Id: "merkle_tree_root"}, merkleTreeNodeSchema: &prototk.StateSchema{Id: "merkle_tree_node"},
+		stateQueryContext: "testContext", tokenName: "Zeto_AnonNullifierKyc", contractAddress: contractAddress}
+	coin, err := makeCoin(merkleUTXOCoinJSON)
+	require.NoError(t, err)
+
+	proof, err := mtc.smtProofForOutputOwners(ctx, []*types.ZetoCoin{coin, coin}, 2)
+	require.NoError(t, err)
+	assert.Len(t, proof.MerkleProofs, 2)
+
+	badOwnerCoin, err := makeCoin(`{"salt":"0x01","owner":"0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","amount":"0x0f","locked":false}`)
+	require.NoError(t, err)
+	_, err = mtc.smtProofForOutputOwners(ctx, []*types.ZetoCoin{badOwnerCoin}, 2)
+	assert.ErrorContains(t, err, "PD210037")
+}
+
 func TestSmtProofForOwners_InvalidOwners(t *testing.T) {
 	ctx := context.Background()
 	contractAddress, err := pldtypes.ParseEthAddress("0x1234567890123456789012345678901234567890")

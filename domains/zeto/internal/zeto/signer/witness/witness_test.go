@@ -17,6 +17,7 @@ package witness
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"testing"
 
@@ -1090,4 +1091,50 @@ func TestLockWitnessInputs_EmptyInputs(t *testing.T) {
 	assert.Equal(t, []*big.Int{}, result["values"])
 	assert.Equal(t, []*big.Int{}, result["salts"])
 	assert.Equal(t, key.PrivateKeyForZkp, result["ownerPrivateKey"])
+}
+
+func TestAssembleDepositKycWitnessInputs(t *testing.T) {
+	deposit := DepositWitnessInputs{
+		FungibleWitnessInputs: FungibleWitnessInputs{
+			CommonWitnessInputs: CommonWitnessInputs{
+				outputCommitments:     []*big.Int{big.NewInt(9), big.NewInt(10)},
+				outputSalts:           []*big.Int{big.NewInt(11), big.NewInt(12)},
+				outputOwnerPublicKeys: [][]*big.Int{},
+			},
+			outputValues: []*big.Int{big.NewInt(7), big.NewInt(8)},
+		},
+	}
+	key := core.KeyEntry{PrivateKeyForZkp: big.NewInt(123456789)}
+	ctx := context.Background()
+
+	// the identities root and one proof per output come from the KYC proof of the extras
+	inputs := DepositKycWitnessInputs{
+		DepositWitnessInputs: deposit,
+		Extras: &pb.ProvingRequestExtras_NullifiersKyc{
+			SmtKycProof: &pb.MerkleProofObject{
+				Root: "1234",
+				MerkleProofs: []*pb.MerkleProof{
+					{Nodes: []string{"1", "2"}},
+					{Nodes: []string{"0", "0"}},
+				},
+			},
+		},
+	}
+	result, err := inputs.Assemble(ctx, &key)
+	require.NoError(t, err)
+	assert.Equal(t, deposit.outputCommitments, result["outputCommitments"])
+	assert.Equal(t, deposit.outputValues, result["outputValues"])
+	assert.Equal(t, big.NewInt(0x1234), result["identitiesRoot"])
+	assert.Equal(t, "[[1 2] [0 0]]", fmt.Sprint(result["identitiesMerkleProof"]))
+
+	// the KYC proof is required
+	_, err = (&DepositKycWitnessInputs{DepositWitnessInputs: deposit}).Assemble(ctx, &key)
+	assert.ErrorContains(t, err, "PD210166")
+	_, err = (&DepositKycWitnessInputs{DepositWitnessInputs: deposit, Extras: &pb.ProvingRequestExtras_NullifiersKyc{}}).Assemble(ctx, &key)
+	assert.ErrorContains(t, err, "PD210166")
+
+	// and must decode
+	inputs.Extras.SmtKycProof.Root = "not-hex"
+	_, err = inputs.Assemble(ctx, &key)
+	assert.ErrorContains(t, err, "PD210080")
 }

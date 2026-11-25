@@ -14,10 +14,7 @@ await copyFile('../../solidity/artifacts/contracts/domains/interfaces/IZetoFungi
 // download the zeto anon contract ABI
 const tmpDir = await downloadZetoAbis();
 
-// Upstream zeto ABIs come from the release tree Gradle already extracts for the build, rather than a separate
-// download pinned to its own version. downloadZetoAbis defaulted to v0.2.0, which left the SDK carrying the V0
-// pool API (delegateLock(uint256[],address,bytes)) long after the deployed contracts moved on — calls built from
-// it fail at the node with "Input map missing key 'utxos'".
+// the SDK only supports the latest Zeto version.
 // Keep this root aligned with zetoVersions[].zkpRoot in domains/zeto/build.gradle.
 const zetoZkpRoot = '../../domains/zeto/zkp/v0.5.1/artifacts/contracts';
 

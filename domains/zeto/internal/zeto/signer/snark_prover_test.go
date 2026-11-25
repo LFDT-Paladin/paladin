@@ -868,6 +868,22 @@ func TestNewWitnessInputs(t *testing.T) {
 			errContains: "unexpected extras type for anon nullifier kyc transferLocked circuit",
 		},
 		{
+			name:       "Valid deposit kyc witness inputs",
+			tokenType:  pb.TokenType_fungible,
+			circuit:    &zetosignerapi.Circuit{Name: "deposit_kyc", Type: zetosignerapi.Deposit, UsesKyc: true},
+			extras:     &pb.ProvingRequestExtras_NullifiersKyc{},
+			expectType: &wtns.DepositKycWitnessInputs{},
+			expectErr:  false,
+		},
+		{
+			name:        "Invalid extras for deposit kyc circuit",
+			tokenType:   pb.TokenType_fungible,
+			circuit:     &zetosignerapi.Circuit{Name: "deposit_kyc", Type: zetosignerapi.Deposit, UsesKyc: true},
+			extras:      &pb.ProvingRequestExtras_Nullifiers{},
+			expectErr:   true,
+			errContains: "unexpected extras type for deposit kyc circuit",
+		},
+		{
 			name:        "Invalid extras for transfer nullifier kyc circuit",
 			tokenType:   pb.TokenType_fungible,
 			circuit:     &zetosignerapi.Circuit{Name: "anon_nullifier_kyc_transfer", Type: zetosignerapi.Transfer, UsesNullifiers: true, UsesKyc: true},

@@ -156,6 +156,8 @@ smartContractDeployments:
     from: ""
   zetoG16Deposit:
     from: ""
+  zetoG16DepositKyc:
+    from: ""
   zetoG16Withdraw:
     from: ""
   zetoG16WithdrawBatch:

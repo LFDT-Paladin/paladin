@@ -77,7 +77,8 @@ spec:
               "name": "Zeto_AnonNullifierKyc",
               "circuits": {
                 "deposit": {
-                  "name": "deposit"
+                  "name": "deposit_kyc",
+                  "usesKyc": true
                 },
                 "withdraw": {
                   "name": "withdraw_nullifier",
@@ -138,7 +139,8 @@ spec:
               "name": "Zeto_AnonNullifierKyc",
               "circuits": {
                 "deposit": {
-                  "name": "deposit"
+                  "name": "deposit_kyc",
+                  "usesKyc": true
                 },
                 "withdraw": {
                   "name": "withdraw_nullifier",

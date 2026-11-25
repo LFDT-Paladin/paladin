@@ -28,6 +28,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner/zetosignerapi"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/domain"
+	"github.com/LFDT-Paladin/paladin/toolkit/pkg/plugintk"
 	pb "github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"github.com/hyperledger-firefly/signer/pkg/abi"
@@ -38,16 +39,20 @@ var _ types.DomainHandler = &depositHandler{}
 
 type depositHandler struct {
 	baseHandler
+	callbacks plugintk.DomainCallbacks
 }
 
-func NewDepositHandler(name string, coinSchema *pb.StateSchema) *depositHandler {
+func NewDepositHandler(name string, callbacks plugintk.DomainCallbacks, coinSchema, merkleTreeRootSchema, merkleTreeNodeSchema *pb.StateSchema) *depositHandler {
 	return &depositHandler{
 		baseHandler: baseHandler{
 			name: name,
 			stateSchemas: &common.StateSchemas{
-				CoinSchema: coinSchema,
+				CoinSchema:           coinSchema,
+				MerkleTreeRootSchema: merkleTreeRootSchema,
+				MerkleTreeNodeSchema: merkleTreeNodeSchema,
 			},
 		},
+		callbacks: callbacks,
 	}
 }
 
@@ -113,7 +118,12 @@ func (h *depositHandler) Assemble(ctx context.Context, tx *types.ParsedTransacti
 		return nil, i18n.NewError(ctx, msgs.MsgErrorPrepTxOutputs, err)
 	}
 
-	payloadBytes, err := h.formatProvingRequest(ctx, outputCoins, (*tx.DomainConfig.Circuits)[types.METHOD_DEPOSIT])
+	circuit := (*tx.DomainConfig.Circuits)[types.METHOD_DEPOSIT]
+	extras, err := h.kycExtras(ctx, tx, req, circuit, outputCoins)
+	if err != nil {
+		return nil, err
+	}
+	payloadBytes, err := h.formatProvingRequest(ctx, outputCoins, circuit, extras)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}
@@ -253,7 +263,29 @@ func (h *depositHandler) Prepare(ctx context.Context, tx *types.ParsedTransactio
 	}, nil
 }
 
-func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins []*types.ZetoCoin, circuit *zetosignerapi.Circuit) ([]byte, error) {
+// kycExtras returns the proving request extras for a KYC token's deposit_kyc circuit: the proof that the owner of
+// each output is in the identities (KYC) tree, which the pool verifies deposits against. Other circuits have none.
+func (h *depositHandler) kycExtras(ctx context.Context, tx *types.ParsedTransaction, req *pb.AssembleTransactionRequest, circuit *zetosignerapi.Circuit, outputCoins []*types.ZetoCoin) ([]byte, error) {
+	if !circuit.UsesKyc {
+		return nil, nil
+	}
+	contractAddress, err := pldtypes.ParseEthAddress(req.Transaction.ContractInfo.ContractAddress)
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorDecodeContractAddress, err)
+	}
+	mtc := newMerkleTreeContext(h.callbacks, h.stateSchemas, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress)
+	kycProof, err := mtc.smtProofForOutputOwners(ctx, outputCoins, common.GetInputSize(len(outputCoins)))
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorGenerateMTP, err)
+	}
+	extras, err := proto.Marshal(&corepb.ProvingRequestExtras_NullifiersKyc{SmtKycProof: kycProof})
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalExtraObj, err)
+	}
+	return extras, nil
+}
+
+func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins []*types.ZetoCoin, circuit *zetosignerapi.Circuit, extras []byte) ([]byte, error) {
 	outputSize := common.GetInputSize(len(outputCoins))
 	outputCommitments := make([]string, outputSize)
 	outputValueInts := make([]uint64, outputSize)
@@ -285,6 +317,7 @@ func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins [
 			TokenSecrets:      tokenSecrets,
 			TokenType:         corepb.TokenType_fungible,
 		},
+		Extras: extras,
 	}
 	return proto.Marshal(payload)
 }

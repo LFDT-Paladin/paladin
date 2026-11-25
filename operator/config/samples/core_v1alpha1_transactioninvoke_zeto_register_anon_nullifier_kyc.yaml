@@ -13,7 +13,7 @@ spec:
   requiredContractDeployments:
     - 'zeto-factory-proxy'
     - 'zeto-impl-anon-nullifier-kyc'
-    - 'zeto-g16-deposit'
+    - 'zeto-g16-deposit-kyc'
     - 'zeto-g16-withdraw-nullifier'
     - 'zeto-g16-withdraw-nullifier-batch'
     - 'zeto-g16-anon-nullifier-kyc-transfer'
@@ -28,7 +28,7 @@ spec:
         "implementation":        "{{ index .status.resolvedContractAddresses "zeto-impl-anon-nullifier-kyc" }}",
         "verifiers": {
           "verifier":              "{{ index .status.resolvedContractAddresses "zeto-g16-anon-nullifier-kyc-transfer" }}",
-          "depositVerifier":       "{{ index .status.resolvedContractAddresses "zeto-g16-deposit" }}",
+          "depositVerifier":       "{{ index .status.resolvedContractAddresses "zeto-g16-deposit-kyc" }}",
           "withdrawVerifier":      "{{ index .status.resolvedContractAddresses "zeto-g16-withdraw-nullifier" }}",
           "lockVerifier":          "{{ index .status.resolvedContractAddresses "zeto-g16-anon-nullifier-kyc-transfer-locked" }}",
           "burnVerifier":          "0x0000000000000000000000000000000000000000",
