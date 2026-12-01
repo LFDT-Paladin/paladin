@@ -55,13 +55,6 @@ ext {
     paladinImageTag = project.hasProperty('paladinImageTag') ? project.paladinImageTag : 'test'
 
     artifactDir = project.hasProperty('artifactDir') ? project.artifactDir : 'artifacts'
-
-    // Zeto contract ABI export from :domains:zeto (see zetoArtifactConfigurationName). Default: zetoPrimaryArtifacts.
-    // Override release: ./gradlew :operator:copyZetoSolidity -PzetoZkpRoot=v0.5.1  →  zetoArtifacts_v0_5_1
-    zetoZkpRoot = project.findProperty('zetoZkpRoot')
-    zetoArtifactsConfiguration = zetoZkpRoot
-        ? "zetoArtifacts_${zetoZkpRoot.toString().replace('.', '_')}"
-        : 'zetoPrimaryArtifacts'
 }
 
 dependencies {
@@ -69,7 +62,10 @@ dependencies {
     toolkitGo project(path: ':toolkit:go', configuration: 'goSource')
     notoGo project(path: ":domains:noto", configuration: "goSource")
     zetoGo project(path: ":domains:zeto", configuration: "goSource")
-    zetoArtifacts project(path: ":domains:zeto", configuration: zetoArtifactsConfiguration)
+    // The operator only manages V1 Zeto, so it always deploys the contracts of the primary zeto release (~v0.5.x, V1).
+    // There is deliberately no override: another release (e.g. the ~v0.2.x V0 contracts) would not match the
+    // ZetoFactory_V1 the operator deploys, or the V1 circuits in its domain config.
+    zetoArtifacts project(path: ":domains:zeto", configuration: "zetoPrimaryArtifacts")
     poseidonArtifacts project(path: ":domains:zeto", configuration: "poseidonArtifacts")
 }
 
@@ -209,7 +205,7 @@ def waitForAllSuccess(String namespace, String kind, int timeoutSeconds = 180) {
         Thread.sleep(2000)
     }
     printClusterStatus(namespace)
-    throw new Exception("Not all scd resources have status 'Success' within ${timeoutSeconds} seconds.")
+    throw new Exception("Not all ${kind} resources have status 'Success' within ${timeoutSeconds} seconds.")
 }
 
 def installOperator(String namespace, String valuesFile) {
@@ -256,7 +252,10 @@ def waitForOperatorRunning(String namespace, String name="paladin-operator") {
 // Task to verify the besu statefulSet
 def waitForBesuRunning(String namespace, Integer counter, String prefix) {
     for (i in 1..counter) {
-        verifyResourceCreated(namespace, 'statefulset', "besu-"+prefix+"${i}", "1", 120)
+        // Unlike the operator and Paladin images (kind-loaded by loadImages), the besu image is pulled from the registry
+        // by the cluster on first use, and that pull (~300MB) alone can take two minutes on a fresh kind node, so the
+        // wait allows for it on top of besu's own startup.
+        verifyResourceCreated(namespace, 'statefulset', "besu-"+prefix+"${i}", "1", 300)
     }
 }
 def waitForPaladinRunning(String namespace, Integer counter, String prefix) {

@@ -133,7 +133,10 @@
         }
     },
     "zeto_impl_nf_anon": {
-        "filename": "test/e2e/abis/zeto/Zeto_NfAnon.json"
+        "filename": "test/e2e/abis/zeto/Zeto_NfAnon.json",
+        "linkedContracts": {
+            "ZetoLockableLib": "zeto_lockable_lib"
+        }
     },
     "zeto_factory": {
         "filename": "test/e2e/abis/zeto/ZetoFactory_V1.json"
