@@ -316,6 +316,8 @@ task copyPkgSolidity(type: Copy) {
     from fileTree(configurations.contractCompile.asPath) {
         include 'contracts/domains/interfaces/IZetoFungible_V0.sol/IZetoFungible_V0.json'
         include 'contracts/domains/interfaces/IZetoFungible_V1.sol/IZetoFungible_V1.json'
+        // the lock interface of V1 pools: types.LockableCapability*ABI
+        include 'contracts/domains/interfaces/ILockableCapability.sol/ILockableCapability.json'
         include 'contracts/domains/interfaces/IZetoNonFungible_V0.sol/IZetoNonFungible_V0.json'
     }
 

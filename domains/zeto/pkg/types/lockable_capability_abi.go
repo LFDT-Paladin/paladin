@@ -16,46 +16,38 @@
 
 package types
 
-import "github.com/hyperledger-firefly/signer/pkg/abi"
+import (
+	_ "embed"
+	"fmt"
 
-// LockableCapabilityCreateLockABI is ILockableCapability / ZetoLockable.createLock on the deployed pool
-// (bytes createArgs, bytes32 spendCommitment, bytes32 cancelCommitment, bytes data) — not IZetoFungible_V1,
-// which is only the Paladin domain RPC surface.
-var LockableCapabilityCreateLockABI = &abi.Entry{
-	Type:            abi.Function,
-	Name:            "createLock", // the on-chain name; the Paladin domain method is METHOD_CREATE_TRANSFER_LOCK
-	StateMutability: abi.NonPayable,
-	Inputs: abi.ParameterArray{
-		{Name: "createArgs", Type: "bytes"},
-		{Name: "spendCommitment", Type: "bytes32"},
-		{Name: "cancelCommitment", Type: "bytes32"},
-		{Name: "data", Type: "bytes"},
-	},
-	Outputs: abi.ParameterArray{
-		{Name: "lockId", Type: "bytes32"},
-	},
-}
+	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/solutils"
+	"github.com/hyperledger-firefly/signer/pkg/abi"
+)
 
-// LockableCapabilitySpendLockABI is ILockableCapability / ZetoLockable.spendLock on the deployed pool.
-var LockableCapabilitySpendLockABI = &abi.Entry{
-	Type:            abi.Function,
-	Name:            METHOD_SPEND_LOCK,
-	StateMutability: abi.NonPayable,
-	Inputs: abi.ParameterArray{
-		{Name: "lockId", Type: "bytes32"},
-		{Name: "spendArgs", Type: "bytes"},
-		{Name: "data", Type: "bytes"},
-	},
-}
+// ILockableCapability is the lock interface of the deployed V1 pools (zeto-contracts ~v0.5.x implement it), compiled
+// from solidity/contracts/domains/interfaces/ILockableCapability.sol. It is not IZetoFungible_V1, which is only the
+// Paladin domain RPC surface.
+//
+//go:embed abis/ILockableCapability.json
+var lockableCapabilityJSON []byte
 
-// LockableCapabilityCancelLockABI is ILockableCapability / ZetoLockable.cancelLock on the deployed pool.
-var LockableCapabilityCancelLockABI = &abi.Entry{
-	Type:            abi.Function,
-	Name:            METHOD_CANCEL_LOCK,
-	StateMutability: abi.NonPayable,
-	Inputs: abi.ParameterArray{
-		{Name: "lockId", Type: "bytes32"},
-		{Name: "cancelArgs", Type: "bytes"},
-		{Name: "data", Type: "bytes"},
-	},
+var lockableCapabilityABI = solutils.MustParseBuildABI(lockableCapabilityJSON)
+
+// LockableCapabilityCreateLockABI is the pool's createLock(bytes createArgs, bytes32 spendCommitment,
+// bytes32 cancelCommitment, bytes data) returns (bytes32 lockId). createLock is the on-chain name: the Paladin domain
+// method is METHOD_CREATE_TRANSFER_LOCK.
+var LockableCapabilityCreateLockABI = mustLockableCapabilityFunction("createLock")
+
+// LockableCapabilitySpendLockABI is the pool's spendLock(bytes32 lockId, bytes spendArgs, bytes data).
+var LockableCapabilitySpendLockABI = mustLockableCapabilityFunction("spendLock")
+
+// LockableCapabilityCancelLockABI is the pool's cancelLock(bytes32 lockId, bytes cancelArgs, bytes data).
+var LockableCapabilityCancelLockABI = mustLockableCapabilityFunction("cancelLock")
+
+func mustLockableCapabilityFunction(name string) *abi.Entry {
+	fn := lockableCapabilityABI.Functions()[name]
+	if fn == nil {
+		panic(fmt.Sprintf("ILockableCapability ABI has no function %s", name))
+	}
+	return fn
 }
