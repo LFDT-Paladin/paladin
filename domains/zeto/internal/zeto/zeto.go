@@ -61,17 +61,57 @@ var zetoFactoryArtifact []byte
 
 var zetoFactoryBuild = solutils.MustLoadBuild(zetoFactoryArtifact)
 
-type zetoEventSigs struct {
-	mint               string
-	burn               string
-	transfer           string
-	transferWithEnc    string
-	withdraw           string
-	lock               string
-	zetoLockCreated    string
-	zetoLockSpent      string
-	zetoLockCancelled  string
-	identityRegistered string
+// zetoEvent is the kind of a Zeto event the domain handles, whichever variant's ABI declares it.
+type zetoEvent int
+
+const (
+	zetoEventUnknown zetoEvent = iota
+	zetoEventMint
+	zetoEventTransfer
+	zetoEventTransferWithEnc
+	zetoEventWithdraw
+	zetoEventLocked // V0 lock
+	zetoEventLockCreated
+	zetoEventLockSpent
+	zetoEventLockCancelled
+	zetoEventIdentityRegistered
+)
+
+// zetoEventsByName maps the event names the domain handles to their kind.
+var zetoEventsByName = map[string]zetoEvent{
+	"UTXOMint":                        zetoEventMint,
+	"UTXOTransfer":                    zetoEventTransfer,
+	"UTXOTransferWithEncryptedValues": zetoEventTransferWithEnc,
+	"UTXOWithdraw":                    zetoEventWithdraw,
+	"UTXOsLocked":                     zetoEventLocked,
+	"ZetoLockCreated":                 zetoEventLockCreated,
+	"ZetoLockSpent":                   zetoEventLockSpent,
+	"ZetoLockCancelled":               zetoEventLockCancelled,
+	"IdentityRegistered":              zetoEventIdentityRegistered,
+}
+
+// zetoEventsBySignature maps the signature of every event the domain handles, from the ABIs of every supported variant,
+// to its kind. An event declared by several variants has, so far, the same signature in each, and an event declared by
+// one variant only is absent from the others' ABIs.
+//
+// A future variant may change an event's parameters, and so its signature. Kinds are keyed by event name, so the new
+// signature would map to the same kind, and so to the same handler, which decodes the event into a fixed struct: a
+// payload of a different shape could then be decoded wrongly without an error. TestZetoEventsBySignature therefore
+// fails when any handled event has more than one signature across the supported variants, so that whoever adds the
+// variant decides between keeping the handler (if it decodes both shapes correctly) and adding a kind and handler for
+// the new shape.
+var zetoEventsBySignature = buildZetoEventsBySignature(types.SupportedZetoVariants)
+
+func buildZetoEventsBySignature(variants []types.ZetoVariant) map[string]zetoEvent {
+	bySignature := map[string]zetoEvent{}
+	for _, variant := range variants {
+		for _, entry := range zetoEventABISet(variant) {
+			if kind, ok := zetoEventsByName[entry.Name]; ok && entry.Type == abi.Event {
+				bySignature[entry.SolString()] = kind
+			}
+		}
+	}
+	return bySignature
 }
 
 type Zeto struct {
@@ -88,8 +128,6 @@ type Zeto struct {
 	lockInfoSchema       *prototk.StateSchema
 	snarkProver          signerapi.InMemorySigner
 	hasher               core.Hasher
-	events               zetoEventSigs
-	eventsV1             zetoEventSigs
 }
 
 type MintEvent struct {
@@ -209,9 +247,6 @@ func (z *Zeto) ConfigureDomain(ctx context.Context, req *prototk.ConfigureDomain
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalZetoEventAbis, err)
 	}
-
-	z.registerEventSignatures(zetoEventABISet(types.ZetoVariant_V0), &z.events)
-	z.registerEventSignatures(zetoEventABISet(types.ZetoVariant_V1), &z.eventsV1)
 
 	var signingAlgos map[string]int32
 	if config.SnarkProver.CircuitsDir != "" {
@@ -583,36 +618,6 @@ func (z *Zeto) validateCall(ctx context.Context, call *prototk.TransactionSpecif
 	)
 }
 
-func (z *Zeto) registerEventSignatures(source abi.ABI, dest *zetoEventSigs) {
-	for _, event := range source {
-		if event.Type != abi.Event {
-			continue
-		}
-		switch event.Name {
-		case "UTXOMint":
-			dest.mint = event.SolString()
-		case "UTXOBurn":
-			dest.burn = event.SolString()
-		case "UTXOTransfer":
-			dest.transfer = event.SolString()
-		case "UTXOTransferWithEncryptedValues":
-			dest.transferWithEnc = event.SolString()
-		case "UTXOWithdraw":
-			dest.withdraw = event.SolString()
-		case "UTXOsLocked":
-			dest.lock = event.SolString()
-		case "ZetoLockCreated":
-			dest.zetoLockCreated = event.SolString()
-		case "ZetoLockSpent":
-			dest.zetoLockSpent = event.SolString()
-		case "ZetoLockCancelled":
-			dest.zetoLockCancelled = event.SolString()
-		case "IdentityRegistered":
-			dest.identityRegistered = event.SolString()
-		}
-	}
-}
-
 func (z *Zeto) HandleEventBatch(ctx context.Context, req *prototk.HandleEventBatchRequest) (*prototk.HandleEventBatchResponse, error) {
 	ctx = log.WithComponent(ctx, "zeto")
 	ctx = log.WithLogField(ctx, "contract", req.ContractInfo.ContractAddress)
@@ -654,24 +659,24 @@ func (z *Zeto) HandleEventBatch(ctx context.Context, req *prototk.HandleEventBat
 	}
 	for _, ev := range req.Events {
 		var err error
-		switch ev.SoliditySignature {
-		case z.events.mint, z.eventsV1.mint:
+		switch zetoEventsBySignature[ev.SoliditySignature] {
+		case zetoEventMint:
 			err = z.handleMintEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.events.transfer, z.eventsV1.transfer:
+		case zetoEventTransfer:
 			err = z.handleTransferEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.events.transferWithEnc, z.eventsV1.transferWithEnc:
+		case zetoEventTransferWithEnc:
 			err = z.handleTransferWithEncryptionEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.events.withdraw, z.eventsV1.withdraw:
+		case zetoEventWithdraw:
 			err = z.handleWithdrawEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.events.lock, z.eventsV1.lock:
+		case zetoEventLocked:
 			err = z.handleLockedEvent(ctx, smtForStates, smtForLockedStates, ev, domainConfig.TokenName, &res)
-		case z.eventsV1.zetoLockCreated:
+		case zetoEventLockCreated:
 			err = z.handleZetoLockCreatedEvent(ctx, req.StateQueryContext, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.eventsV1.zetoLockSpent:
+		case zetoEventLockSpent:
 			err = z.handleZetoLockSpentLikeEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res, "ZetoLockSpent")
-		case z.eventsV1.zetoLockCancelled:
+		case zetoEventLockCancelled:
 			err = z.handleZetoLockSpentLikeEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res, "ZetoLockCancelled")
-		case z.events.identityRegistered, z.eventsV1.identityRegistered:
+		case zetoEventIdentityRegistered:
 			err = z.handleIdentityRegisteredEvent(ctx, smtForKyc, ev, domainConfig.TokenName, &res)
 		}
 		if err != nil {

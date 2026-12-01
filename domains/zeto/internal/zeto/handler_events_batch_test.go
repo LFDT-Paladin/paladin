@@ -32,7 +32,7 @@ import (
 func TestHandleEventBatch_V1TransferEvent(t *testing.T) {
 	ctx := context.Background()
 	z, testCallbacks := newTestZeto()
-	require.NotEmpty(t, z.eventsV1.transfer)
+	require.NotEmpty(t, zetoEventSignature(zetoEventTransfer))
 
 	req := &prototk.HandleEventBatchRequest{
 		ContractInfo: &prototk.ContractInfo{
@@ -61,7 +61,7 @@ func TestHandleEventBatch_V1TransferEvent(t *testing.T) {
 	})
 	require.NoError(t, err)
 	req.Events = []*prototk.OnChainEvent{{
-		DataJson: string(data), SoliditySignature: z.eventsV1.transfer,
+		DataJson: string(data), SoliditySignature: zetoEventSignature(zetoEventTransfer),
 	}}
 	res, err := z.HandleEventBatch(ctx, req)
 	require.NoError(t, err)
@@ -72,7 +72,7 @@ func TestHandleEventBatch_V1TransferEvent(t *testing.T) {
 func TestHandleEventBatch_KycIdentityAppendsNewStates(t *testing.T) {
 	ctx := context.Background()
 	z, testCallbacks := newTestZeto()
-	require.NotEmpty(t, z.events.identityRegistered)
+	require.NotEmpty(t, zetoEventSignature(zetoEventIdentityRegistered))
 
 	rootJSON, _ := json.Marshal(map[string]string{
 		"rootIndex": "0x1234567890123456789012345678901234567890123456789012345678901234",
@@ -109,7 +109,7 @@ func TestHandleEventBatch_KycIdentityAppendsNewStates(t *testing.T) {
 		StateQueryContext: "ctx-kyc-batch",
 		Events: []*prototk.OnChainEvent{{
 			DataJson:          string(identityData),
-			SoliditySignature: z.events.identityRegistered,
+			SoliditySignature: zetoEventSignature(zetoEventIdentityRegistered),
 		}},
 	}
 	res, err := z.HandleEventBatch(ctx, req)
@@ -181,8 +181,8 @@ func TestHandleEventBatch_KycTokenMintAndIdentity(t *testing.T) {
 		},
 		StateQueryContext: "ctx-kyc-mint-identity",
 		Events: []*prototk.OnChainEvent{
-			{DataJson: string(mintData), SoliditySignature: z.events.mint},
-			{DataJson: string(identityData), SoliditySignature: z.events.identityRegistered},
+			{DataJson: string(mintData), SoliditySignature: zetoEventSignature(zetoEventMint)},
+			{DataJson: string(identityData), SoliditySignature: zetoEventSignature(zetoEventIdentityRegistered)},
 		},
 	}
 	res, err := z.HandleEventBatch(ctx, req)
@@ -245,7 +245,7 @@ func TestHandleEventBatch_LockSpentConfirmsPinnedOutputs(t *testing.T) {
 		},
 		StateQueryContext: "ctx-lock-spent-confirm",
 		Events: []*prototk.OnChainEvent{{
-			DataJson: string(lockSpent), SoliditySignature: z.eventsV1.zetoLockSpent,
+			DataJson: string(lockSpent), SoliditySignature: zetoEventSignature(zetoEventLockSpent),
 		}},
 	}
 	res, err := z.HandleEventBatch(ctx, req)
@@ -288,7 +288,7 @@ func TestHandleEventBatch_LockCancelledSpendsLockInfo(t *testing.T) {
 		},
 		StateQueryContext: "ctx-lock-cancelled",
 		Events: []*prototk.OnChainEvent{{
-			DataJson: string(lockCancelled), SoliditySignature: z.eventsV1.zetoLockCancelled,
+			DataJson: string(lockCancelled), SoliditySignature: zetoEventSignature(zetoEventLockCancelled),
 		}},
 	}
 	res, err := z.HandleEventBatch(ctx, req)
@@ -347,8 +347,8 @@ func TestHandleEventBatch_LockCreatedAndSpentInSameBatch(t *testing.T) {
 		},
 		StateQueryContext: "ctx-lock-same-batch",
 		Events: []*prototk.OnChainEvent{
-			{DataJson: string(lockCreated), SoliditySignature: z.eventsV1.zetoLockCreated},
-			{DataJson: string(lockSpent), SoliditySignature: z.eventsV1.zetoLockSpent},
+			{DataJson: string(lockCreated), SoliditySignature: zetoEventSignature(zetoEventLockCreated)},
+			{DataJson: string(lockSpent), SoliditySignature: zetoEventSignature(zetoEventLockSpent)},
 		},
 	}
 	res, err := z.HandleEventBatch(ctx, req)
@@ -391,7 +391,7 @@ func TestHandleEventBatch_LockEventUpdatesBothSMTs(t *testing.T) {
 		},
 		StateQueryContext: "ctx-lock-dual-smt",
 		Events: []*prototk.OnChainEvent{{
-			DataJson: string(lockData), SoliditySignature: z.events.lock,
+			DataJson: string(lockData), SoliditySignature: zetoEventSignature(zetoEventLocked),
 		}},
 	}
 	res, err := z.HandleEventBatch(ctx, req)
@@ -427,7 +427,7 @@ func TestHandleEventBatch_WithdrawUpdatesSMT(t *testing.T) {
 		},
 		StateQueryContext: "ctx-withdraw-batch",
 		Events: []*prototk.OnChainEvent{{
-			DataJson: string(withdrawData), SoliditySignature: z.events.withdraw,
+			DataJson: string(withdrawData), SoliditySignature: zetoEventSignature(zetoEventWithdraw),
 		}},
 	}
 	res, err := z.HandleEventBatch(ctx, req)

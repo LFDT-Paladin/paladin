@@ -36,6 +36,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/domain"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	pb "github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
+	"github.com/hyperledger-firefly/signer/pkg/abi"
 	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"github.com/iden3/go-iden3-crypto/babyjub"
 	"github.com/iden3/go-iden3-crypto/poseidon"
@@ -637,9 +638,53 @@ func newTestZeto() (*Zeto, *domain.MockDomainCallbacks) {
 	z.nftSchema = &pb.StateSchema{
 		Id: "nft",
 	}
-	z.registerEventSignatures(zetoEventABISet(types.ZetoVariant_V0), &z.events)
-	z.registerEventSignatures(zetoEventABISet(types.ZetoVariant_V1), &z.eventsV1)
 	return z, testCallbacks
+}
+
+// zetoEventSignature returns the signature of an event the domain handles.
+func zetoEventSignature(kind zetoEvent) string {
+	for sig, k := range zetoEventsBySignature {
+		if k == kind {
+			return sig
+		}
+	}
+	panic(fmt.Sprintf("no signature for event kind %d", kind))
+}
+
+// Every event the domain handles has a single signature across the supported variants' ABIs. This is a tripwire for
+// new variants: if one changes a handled event's parameters, its handler decodes a fixed struct and could misread the
+// new shape without an error, so the change needs a decision (see zetoEventsBySignature) before this test is updated.
+func TestZetoEventsBySignature(t *testing.T) {
+	signatures := map[zetoEvent][]string{}
+	for sig, kind := range zetoEventsBySignature {
+		assert.NotEmpty(t, sig)
+		signatures[kind] = append(signatures[kind], sig)
+	}
+	for name, kind := range zetoEventsByName {
+		assert.Len(t, signatures[kind], 1, "%s has several signatures across the supported Zeto variants: check that its "+
+			"handler decodes each of them correctly, or add a kind and handler for the new one, before relaxing this test. "+
+			"Signatures: %v", name, signatures[kind])
+	}
+	assert.Len(t, signatures, len(zetoEventsByName))
+
+	// the map covers every supported variant, so a handled event declared by any of them is dispatched
+	for _, variant := range types.SupportedZetoVariants {
+		for _, entry := range zetoEventABISet(variant) {
+			if _, handled := zetoEventsByName[entry.Name]; handled && entry.Type == abi.Event {
+				assert.Contains(t, zetoEventsBySignature, entry.SolString(), "%s of variant %s", entry.Name, variant)
+			}
+		}
+	}
+
+	// events the domain does not handle are not mapped, so they fall through HandleEventBatch's switch
+	var burnSignature string
+	for _, entry := range zetoEventABISet(types.ZetoVariant_V1) {
+		if entry.Type == abi.Event && entry.Name == "UTXOBurn" {
+			burnSignature = entry.SolString()
+		}
+	}
+	require.NotEmpty(t, burnSignature)
+	assert.Equal(t, zetoEventUnknown, zetoEventsBySignature[burnSignature])
 }
 
 func TestHandleEventBatch(t *testing.T) {
@@ -652,7 +697,7 @@ func TestHandleEventBatch(t *testing.T) {
 		Events: []*pb.OnChainEvent{
 			{
 				DataJson:          "bad data",
-				SoliditySignature: z.events.mint,
+				SoliditySignature: zetoEventSignature(zetoEventMint),
 			},
 		},
 		ContractInfo: &pb.ContractInfo{
@@ -681,12 +726,12 @@ func TestHandleEventBatch(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Len(t, res1.TransactionsComplete, 0)
 
-	req.Events[0].SoliditySignature = z.events.transfer
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventTransfer)
 	res2, err := z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
 	assert.Len(t, res2.TransactionsComplete, 0)
 
-	req.Events[0].SoliditySignature = z.events.transferWithEnc
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventTransferWithEnc)
 	res3, err := z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
 	assert.Len(t, res3.TransactionsComplete, 0)
@@ -702,7 +747,7 @@ func TestHandleEventBatch(t *testing.T) {
 		"submitter": "0x74e71b05854ee819cb9397be01c82570a178d019",
 	})
 	req.Events[0].DataJson = string(data)
-	req.Events[0].SoliditySignature = z.events.mint
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventMint)
 	_, err = z.HandleEventBatch(ctx, req)
 	assert.ErrorContains(t, err, "PD210020: Failed to handle events (failures=1). [0]PD210061: Failed to update merkle tree for the UTXOMint event. PD021205: Failed to create new node index from hash. 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
 
@@ -723,7 +768,7 @@ func TestHandleEventBatch(t *testing.T) {
 		"submitter": "0x74e71b05854ee819cb9397be01c82570a178d019",
 	})
 	req.Events[0].DataJson = string(data)
-	req.Events[0].SoliditySignature = z.events.withdraw
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventWithdraw)
 	_, err = z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
 
@@ -734,7 +779,7 @@ func TestHandleEventBatch(t *testing.T) {
 		"lockedOutputs": []string{"200"},
 	})
 	req.Events[0].DataJson = string(lockData)
-	req.Events[0].SoliditySignature = z.events.lock
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventLocked)
 	res5, err := z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
 	assert.Len(t, res5.TransactionsComplete, 1)
@@ -749,7 +794,7 @@ func TestHandleEventBatch(t *testing.T) {
 		"publicKey": []string{"7980718117603030807695495350922077879582656644717071592146865497574198464252", "7980718117603030807695495350922077879582656644717071592146865497574198464251"},
 	})
 	req.Events[0].DataJson = string(identityData)
-	req.Events[0].SoliditySignature = z.events.identityRegistered
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventIdentityRegistered)
 	res6, err := z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
 	assert.Len(t, res6.TransactionsComplete, 0)
@@ -767,7 +812,7 @@ func TestHandleEventBatch(t *testing.T) {
 		"data":          encodedData,
 	})
 	req.Events = []*pb.OnChainEvent{{
-		DataJson: string(lockCreated), SoliditySignature: z.eventsV1.zetoLockCreated,
+		DataJson: string(lockCreated), SoliditySignature: zetoEventSignature(zetoEventLockCreated),
 	}}
 	res7, err := z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
@@ -785,18 +830,18 @@ func TestHandleEventBatch(t *testing.T) {
 		"data":          encodedData,
 	})
 	req.Events[0].DataJson = string(lockSpent)
-	req.Events[0].SoliditySignature = z.eventsV1.zetoLockSpent
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventLockSpent)
 	res8, err := z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
 	assert.Len(t, res8.TransactionsComplete, 1)
 
-	req.Events[0].SoliditySignature = z.eventsV1.zetoLockCancelled
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventLockCancelled)
 	res9, err := z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
 	assert.Len(t, res9.TransactionsComplete, 1)
 
 	req.Events[0].DataJson = "not json"
-	req.Events[0].SoliditySignature = z.eventsV1.zetoLockCreated
+	req.Events[0].SoliditySignature = zetoEventSignature(zetoEventLockCreated)
 	res10, err := z.HandleEventBatch(ctx, req)
 	assert.NoError(t, err)
 	assert.Empty(t, res10.SpentStates)

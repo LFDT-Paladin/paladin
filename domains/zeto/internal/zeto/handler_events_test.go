@@ -96,7 +96,7 @@ func TestHandleMintEvent(t *testing.T) {
 
 	ev := &prototk.OnChainEvent{
 		DataJson:          "bad json",
-		SoliditySignature: z.events.mint,
+		SoliditySignature: zetoEventSignature(zetoEventMint),
 	}
 
 	mtSpec := &smt.MerkleTreeSpec{Tree: merkleTree, Storage: storage}
@@ -175,7 +175,7 @@ func TestHandleTransferEvent(t *testing.T) {
 
 	ev := &prototk.OnChainEvent{
 		DataJson:          "bad json",
-		SoliditySignature: z.events.transfer,
+		SoliditySignature: zetoEventSignature(zetoEventTransfer),
 	}
 
 	mtSpec := &smt.MerkleTreeSpec{Tree: merkleTree, Storage: storage}
@@ -252,7 +252,7 @@ func TestHandleTransferWithEncryptionEvent(t *testing.T) {
 
 	ev := &prototk.OnChainEvent{
 		DataJson:          "bad json",
-		SoliditySignature: z.events.transferWithEnc,
+		SoliditySignature: zetoEventSignature(zetoEventTransferWithEnc),
 	}
 
 	mtSpec := &smt.MerkleTreeSpec{Tree: merkleTree, Storage: storage}
@@ -328,7 +328,7 @@ func TestHandleLockedEvent(t *testing.T) {
 
 	ev := &prototk.OnChainEvent{
 		DataJson:          "bad json",
-		SoliditySignature: z.events.lock,
+		SoliditySignature: zetoEventSignature(zetoEventLocked),
 	}
 	res := &prototk.HandleEventBatchResponse{}
 
@@ -395,7 +395,7 @@ func TestHandleWithdrawEvent(t *testing.T) {
 
 	ev := &prototk.OnChainEvent{
 		DataJson:          "bad json",
-		SoliditySignature: z.events.withdraw,
+		SoliditySignature: zetoEventSignature(zetoEventWithdraw),
 	}
 
 	mtSpec := &smt.MerkleTreeSpec{Tree: merkleTree, Storage: storage}
@@ -593,7 +593,7 @@ func TestHandleIdentityRegisteredEvent(t *testing.T) {
 
 	ev := &prototk.OnChainEvent{
 		DataJson:          string(data),
-		SoliditySignature: z.events.identityRegistered,
+		SoliditySignature: zetoEventSignature(zetoEventIdentityRegistered),
 	}
 
 	t.Run("valid data for the identity registered event", func(t *testing.T) {
@@ -646,7 +646,7 @@ func TestHandleZetoLockCreatedEvent(t *testing.T) {
 	ctx := context.Background()
 	z, testCallbacks := newTestZeto()
 	z.lockInfoSchema = &prototk.StateSchema{Id: "lock_info"}
-	require.NotEmpty(t, z.eventsV1.zetoLockCreated)
+	require.NotEmpty(t, zetoEventSignature(zetoEventLockCreated))
 
 	storage1 := smt.NewStatesStorage(testCallbacks, "t1", "ctx", "merkle_tree_root", "merkle_tree_node", signercommon.GetHasher(), false)
 	tree1, err := zetosmt.NewSmt(ctx, storage1, zetosmt.SMT_HEIGHT_UTXO)
@@ -669,7 +669,7 @@ func TestHandleZetoLockCreatedEvent(t *testing.T) {
 		"proof":         "0x",
 		"data":          encodedData,
 	})
-	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockCreated}
+	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: zetoEventSignature(zetoEventLockCreated)}
 	res := &prototk.HandleEventBatchResponse{}
 	err = z.handleZetoLockCreatedEvent(ctx, "ctx", smtSpec1, ev, "Zeto_AnonNullifier", res)
 	require.NoError(t, err)
@@ -703,7 +703,7 @@ func TestHandleZetoLockCreatedEvent_SMTUpdateError(t *testing.T) {
 		"proof":         "0x",
 		"data":          encodedData,
 	})
-	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockCreated}
+	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: zetoEventSignature(zetoEventLockCreated)}
 	res := &prototk.HandleEventBatchResponse{}
 	err = z.handleZetoLockCreatedEvent(ctx, "ctx", smtSpec, ev, "Zeto_AnonNullifier", res)
 	require.Error(t, err)
@@ -713,8 +713,8 @@ func TestHandleZetoLockCreatedEvent_SMTUpdateError(t *testing.T) {
 func TestHandleZetoLockSpentLikeEvent(t *testing.T) {
 	ctx := context.Background()
 	z, testCallbacks := newTestZeto()
-	require.NotEmpty(t, z.eventsV1.zetoLockSpent)
-	require.NotEmpty(t, z.eventsV1.zetoLockCancelled)
+	require.NotEmpty(t, zetoEventSignature(zetoEventLockSpent))
+	require.NotEmpty(t, zetoEventSignature(zetoEventLockCancelled))
 
 	storage1 := smt.NewStatesStorage(testCallbacks, "t1", "ctx", "merkle_tree_root", "merkle_tree_node", signercommon.GetHasher(), false)
 	tree1, err := zetosmt.NewSmt(ctx, storage1, zetosmt.SMT_HEIGHT_UTXO)
@@ -737,7 +737,7 @@ func TestHandleZetoLockSpentLikeEvent(t *testing.T) {
 		"data":          encodedData,
 	}
 	data, _ := json.Marshal(payload)
-	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockSpent}
+	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: zetoEventSignature(zetoEventLockSpent)}
 	res := &prototk.HandleEventBatchResponse{}
 	err = z.handleZetoLockSpentLikeEvent(ctx, smtSpec1, ev, "Zeto_AnonNullifier", res, "ZetoLockSpent")
 	require.NoError(t, err)
@@ -752,7 +752,7 @@ func TestHandleZetoLockSpentLikeEvent(t *testing.T) {
 	require.NoError(t, err)
 	smtSpec3 := &common.MerkleTreeSpec{MerkleTreeSpec: smt.MerkleTreeSpec{Tree: tree3, Storage: storage3}}
 
-	ev.SoliditySignature = z.eventsV1.zetoLockCancelled
+	ev.SoliditySignature = zetoEventSignature(zetoEventLockCancelled)
 	res = &prototk.HandleEventBatchResponse{}
 	err = z.handleZetoLockSpentLikeEvent(ctx, smtSpec3, ev, "Zeto_AnonNullifier", res, "ZetoLockCancelled")
 	require.NoError(t, err)
@@ -769,7 +769,7 @@ func TestHandleZetoLockSpentLikeEvent(t *testing.T) {
 func TestHandleZetoLockSpentLikeEvent_EmptyOuterDataStillFinalizesSpend(t *testing.T) {
 	ctx := context.Background()
 	z, testCallbacks := newTestZeto()
-	require.NotEmpty(t, z.eventsV1.zetoLockSpent)
+	require.NotEmpty(t, zetoEventSignature(zetoEventLockSpent))
 
 	storage := smt.NewStatesStorage(testCallbacks, "t-empty-data", "ctx", "merkle_tree_root", "merkle_tree_node", signercommon.GetHasher(), false)
 	tree, err := zetosmt.NewSmt(ctx, storage, zetosmt.SMT_HEIGHT_UTXO)
@@ -788,7 +788,7 @@ func TestHandleZetoLockSpentLikeEvent_EmptyOuterDataStillFinalizesSpend(t *testi
 	}
 	data, err := json.Marshal(payload)
 	require.NoError(t, err)
-	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockSpent}
+	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: zetoEventSignature(zetoEventLockSpent)}
 	res := &prototk.HandleEventBatchResponse{}
 	err = z.handleZetoLockSpentLikeEvent(ctx, smtSpec, ev, "Zeto_AnonNullifier", res, "ZetoLockSpent")
 	require.NoError(t, err)
@@ -815,7 +815,7 @@ func TestHandleZetoLockSpentLikeEvent_ZeroTxIDSkips(t *testing.T) {
 	}
 	data, err := json.Marshal(payload)
 	require.NoError(t, err)
-	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: z.eventsV1.zetoLockSpent}
+	ev := &prototk.OnChainEvent{DataJson: string(data), SoliditySignature: zetoEventSignature(zetoEventLockSpent)}
 	res := &prototk.HandleEventBatchResponse{}
 	err = z.handleZetoLockSpentLikeEvent(ctx, nil, ev, "Zeto_Anon", res, "ZetoLockSpent")
 	require.NoError(t, err)
