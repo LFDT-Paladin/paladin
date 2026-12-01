@@ -62,6 +62,9 @@ func (seq *sequencer) shutdown(ctx context.Context) {
 	seq.originator.WaitForDone(ctx)
 }
 
+// Context key holding a sequencer's contract address, set on the context of its goroutines
+type sequencerContractKey struct{}
+
 // An instance of a sequencer (one instance per domain contract)
 type sequencer struct {
 	// The 3 main components of the sequencer
@@ -111,6 +114,14 @@ func (sMgr *sequencerManager) LoadSequencer(ctx context.Context, dbTX persistenc
 		}
 	}
 
+	// Shut down any evicted sequencer after the locks below are released, as its goroutines may need them to exit
+	var evicted *sequencer
+	defer func() {
+		if evicted != nil {
+			evicted.shutdown(ctx)
+		}
+	}()
+
 	readlock := true
 	sMgr.sequencersLock.RLock()
 	defer func() {
@@ -137,7 +148,7 @@ func (sMgr *sequencerManager) LoadSequencer(ctx context.Context, dbTX persistenc
 			// Do we have space for another sequencer?
 			if sMgr.targetActiveSequencersLimit > 0 && len(sMgr.sequencers) >= sMgr.targetActiveSequencersLimit {
 				log.L(ctx).Debugf("max concurrent sequencers reached, stopping lowest priority sequencer")
-				sMgr.stopLowestPrioritySequencer(ctx)
+				evicted = sMgr.stopLowestPrioritySequencer(ctx)
 			}
 			sMgr.metrics.SetActiveSequencers(len(sMgr.sequencers))
 
@@ -160,6 +171,7 @@ func (sMgr *sequencerManager) LoadSequencer(ctx context.Context, dbTX persistenc
 			seqCtx, cancelCtx := context.WithCancel(log.WithComponent(sMgr.ctx, "sequencer"))
 			seqCtx = log.WithLogField(seqCtx, "domain", domainAPI.Domain().Name())
 			seqCtx = log.WithLogField(seqCtx, "contract", contractAddr.String())
+			seqCtx = context.WithValue(seqCtx, sequencerContractKey{}, contractAddr.String())
 
 			// Create a transport writer for the sequencer to communicate with sequencers on other peers
 			transportWriter := transport.NewTransportWriter(seqCtx, &contractAddr, sMgr.nodeName, sMgr.components.TransportManager(), sMgr.HandlePaladinMsg)
@@ -169,6 +181,7 @@ func (sMgr *sequencerManager) LoadSequencer(ctx context.Context, dbTX persistenc
 				contractAddress: contractAddr.String(),
 				transportWriter: transportWriter,
 				cancelCtx:       cancelCtx,
+				lastTXTime:      time.Now(), // so a sequencer loaded without a transaction is not the least recently used
 			}
 
 			selectionConfig, err := common.ResolveCoordinatorSelectionConfig(seqCtx, sMgr.nodeName, &contractAddr, domainAPI.ContractConfig())
@@ -245,9 +258,11 @@ func (sMgr *sequencerManager) StopAllSequencers(ctx context.Context) {
 	}
 }
 
-// Must be called within the sequencer's write lock
-func (sMgr *sequencerManager) stopLowestPrioritySequencer(ctx context.Context) {
+// Must be called within the sequencer's write lock. Returns the sequencer removed, for the caller to shut down
+// after releasing the lock. Never chooses the sequencer whose goroutine is making the call.
+func (sMgr *sequencerManager) stopLowestPrioritySequencer(ctx context.Context) *sequencer {
 	log.L(ctx).Debugf("max concurrent sequencers reached, finding lowest priority sequencer to stop")
+	callingSequencer, _ := ctx.Value(sequencerContractKey{}).(string)
 	if len(sMgr.sequencers) != 0 {
 		// If any sequencers are already closing we can wait for them to close instead of stopping a different one
 		for _, sequencer := range sMgr.sequencers {
@@ -259,17 +274,19 @@ func (sMgr *sequencerManager) stopLowestPrioritySequencer(ctx context.Context) {
 				// still being responsive to new contract activity so a closing sequencer is allowed to page out in its
 				// own time.
 				log.L(ctx).Debugf("coordinator %s is closing, waiting for it to close", sequencer.contractAddress)
-				return
+				return nil
 			case coordinator.State_Idle, coordinator.State_Observing:
+				if sequencer.contractAddress == callingSequencer {
+					continue
+				}
 				originatorState := sequencer.originator.GetCurrentState()
 				if originatorState == originator.State_Idle ||
 					originatorState == originator.State_Observing {
 					// This sequencer is already idle/observing on both coordinator and originator,
 					// so we can page it out immediately. Caller holds the sequencers write lock.
 					log.L(ctx).Debugf("stopping coordinator %s", sequencer.contractAddress)
-					sequencer.shutdown(ctx)
 					delete(sMgr.sequencers, sequencer.contractAddress)
-					return
+					return sequencer
 				}
 			}
 		}
@@ -277,7 +294,12 @@ func (sMgr *sequencerManager) stopLowestPrioritySequencer(ctx context.Context) {
 		// Order existing sequencers by LRU time
 		sequencers := make([]*sequencer, 0)
 		for _, sequencer := range sMgr.sequencers {
-			sequencers = append(sequencers, sequencer)
+			if sequencer.contractAddress != callingSequencer {
+				sequencers = append(sequencers, sequencer)
+			}
+		}
+		if len(sequencers) == 0 {
+			return nil
 		}
 		sort.Slice(sequencers, func(i, j int) bool {
 			return sequencers[i].lastTXTime.Before(sequencers[j].lastTXTime)
@@ -285,9 +307,10 @@ func (sMgr *sequencerManager) stopLowestPrioritySequencer(ctx context.Context) {
 
 		// Stop the lowest priority sequencer by emitting an event and waiting for it to move to closed
 		log.L(ctx).Debugf("stopping coordinator %s", sequencers[0].contractAddress)
-		sequencers[0].shutdown(ctx)
 		delete(sMgr.sequencers, sequencers[0].contractAddress)
+		return sequencers[0]
 	}
+	return nil
 }
 
 func (sMgr *sequencerManager) cleanupIdleSequencers(ctx context.Context, interval time.Duration) {
