@@ -119,8 +119,8 @@ func newDomainVariants(ctx context.Context, impls map[ZetoVariant][]*DomainContr
 				return nil, i18n.NewError(ctx, msgs.MsgDuplicateZetoImplementation, c.Name, v)
 			}
 			names[c.Name] = true
-			// TODO: accept non-fungible implementations at V1 once the non-fungible handlers build 0.5.x calldata
-			if v != ZetoVariant_V0 && (c.Name == constants.TOKEN_NF_ANON || c.Name == constants.TOKEN_NF_ANON_NULLIFIER) {
+			// Zeto_NfAnon builds the 0.5.x packed-proof calldata at V1. The nullifier non-fungible handlers do not yet.
+			if v != ZetoVariant_V0 && c.Name == constants.TOKEN_NF_ANON_NULLIFIER {
 				return nil, i18n.NewError(ctx, msgs.MsgZetoNonFungibleVariantUnsupported, c.Name)
 			}
 			if c.RegisteredName == "" {

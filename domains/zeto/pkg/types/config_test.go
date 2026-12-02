@@ -84,6 +84,14 @@ func TestResolveVariantsMultipleVariants(t *testing.T) {
 	assert.Regexp(t, "PD210146.*Zeto_NfAnon.*V1", err)
 }
 
+func TestResolveVariantsNonFungibleAtV1(t *testing.T) {
+	dv, err := resolveVariantsJSON(t, `{"variants": {"V1": {"implementations": [{"name": "Zeto_NfAnon"}]}}}`)
+	require.NoError(t, err)
+	impl, err := dv.GetImplementation(t.Context(), ZetoVariant_V1, "Zeto_NfAnon")
+	require.NoError(t, err)
+	assert.Equal(t, "Zeto_NfAnon", impl.RegisteredName)
+}
+
 func TestResolveVariantsNoDefault(t *testing.T) {
 	dv, err := resolveVariantsJSON(t, `{"variants": {"V0": {}, "V1": {}}}`)
 	require.NoError(t, err)

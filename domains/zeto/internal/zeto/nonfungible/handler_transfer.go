@@ -56,6 +56,19 @@ var transferABI = &abi.Entry{
 	},
 }
 
+// transferOnchainPackedABI is the transfer shape of zeto-contracts ~v0.5.x (V1 variant onwards), where the
+// Groth16 proof is passed as a single ABI-encoded `bytes proof` instead of the discrete Commonlib.Proof tuple.
+var transferOnchainPackedABI = &abi.Entry{
+	Type: abi.Function,
+	Name: types.METHOD_TRANSFER,
+	Inputs: abi.ParameterArray{
+		{Name: "input", Type: "uint256"},
+		{Name: "output", Type: "uint256"},
+		{Name: "proof", Type: "bytes"},
+		{Name: "data", Type: "bytes"},
+	},
+}
+
 // var transferABI_nullifiers = &abi.Entry{
 // 	Type: abi.Function,
 // 	Name: "transfer",
@@ -199,10 +212,18 @@ func (h *transferHandler) Prepare(ctx context.Context, tx *types.ParsedTransacti
 	params := map[string]any{
 		"input":  input,
 		"output": output,
-		"proof":  encodeProofFunc(proofRes.Proof),
 		"data":   data,
 	}
-	transferFunction := getTransferABI(tx.DomainConfig.TokenName)
+	if types.UseZetoOnchainPackedProofCalldata(tx.DomainConfig.Variant) {
+		proofBytes, err := common.EncodeZetoOnchainTransferProofBytes(ctx, tx.DomainConfig.TokenName, proofRes.Proof, proofRes.PublicInputs, false)
+		if err != nil {
+			return nil, i18n.WrapError(ctx, err, msgs.MsgErrorMarshalPrepedParams)
+		}
+		params["proof"] = pldtypes.HexBytes(proofBytes).HexString0xPrefix()
+	} else {
+		params["proof"] = encodeProofFunc(proofRes.Proof)
+	}
+	transferFunction := getTransferABI(tx.DomainConfig.Variant)
 
 	if common.IsNullifiersToken(tx.DomainConfig.TokenName) {
 		delete(params, "input")
@@ -291,7 +312,10 @@ func (h *transferHandler) formatProvingRequest(ctx context.Context, input, outpu
 	return proto.Marshal(payload)
 }
 
-func getTransferABI(tokenName string) *abi.Entry {
+func getTransferABI(variant types.ZetoVariant) *abi.Entry {
+	if types.UseZetoOnchainPackedProofCalldata(variant) {
+		return transferOnchainPackedABI
+	}
 	return transferABI
 }
 

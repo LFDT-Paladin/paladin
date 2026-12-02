@@ -1,0 +1,29 @@
+# Upstream ABI+bytecode under helpers/abis/zkp/v0.5.1/; factory at helpers/abis/. Variant V1, ZKP root v0.5.1.
+contracts:
+  factory:
+    abiAndBytecode:
+      path: ./helpers/abis/ZetoFactory_V1.json
+  # the Zeto factory is a CloneFactory, which needs implementation
+  # contracts to be set
+  implementations:
+    # Linked by the v0.5.x Zeto_NfAnon implementation
+    - name: ZetoLockableLib
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/ZetoLockableLib.json
+    - name: Groth16Verifier_NfAnon
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/Groth16Verifier_NfAnon.json
+    - name: Zeto_NfAnon
+      verifier: Groth16Verifier_NfAnon
+      circuits:
+        transfer:
+          name: nf_anon
+        transferLocked:
+          name: nf_anon
+        deposit:
+          name: not_implemented
+        withdraw:
+          name: not_implemented
+      cloneable: true
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/Zeto_NfAnon.json

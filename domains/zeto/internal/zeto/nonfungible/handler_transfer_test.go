@@ -16,6 +16,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/plugintk"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	pb "github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
+	"github.com/hyperledger-firefly/signer/pkg/abi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -986,4 +987,68 @@ func TestNonFungibleTransferEndorse(t *testing.T) {
 	res, err := h.Endorse(ctx, tx, req)
 	assert.NoError(t, err)
 	assert.Nil(t, res)
+}
+
+func numericProofAttestation(a0 string) func(string, []*pb.AttestationResult) *pb.AttestationResult {
+	return func(string, []*pb.AttestationResult) *pb.AttestationResult {
+		payload, _ := proto.Marshal(&corepb.ProvingResponse{
+			Proof: &corepb.SnarkProof{
+				A: []string{a0, "2"},
+				B: []*corepb.B_Item{
+					{Items: []string{"3", "4"}},
+					{Items: []string{"5", "6"}},
+				},
+				C: []string{"7", "8"},
+			},
+		})
+		return &pb.AttestationResult{Name: "sender", Payload: payload}
+	}
+}
+
+func TestPrepareV1PackedProof(t *testing.T) {
+	ctx := context.Background()
+	defer defaultHelpers()
+
+	validOwnerStr := pldtypes.MustParseHexBytes(zetosigner.EncodeBabyJubJubPublicKey(mockPubKey())).String()
+	validStateJSON := fmt.Sprintf(`{"salt": "123", "uri": "https://example.com", "owner": "%s", "tokenID": "456"}`, validOwnerStr)
+	req := &pb.PrepareTransactionRequest{
+		InputStates:  []*pb.EndorsableState{{StateDataJson: validStateJSON}},
+		OutputStates: []*pb.EndorsableState{{StateDataJson: validStateJSON}},
+		Transaction:  &pb.TransactionSpecification{TransactionId: "0x1234"},
+	}
+	tx := &types.ParsedTransaction{
+		Transaction: &pb.TransactionSpecification{},
+		DomainConfig: &types.DomainInstanceConfig{
+			TokenName: constants.TOKEN_NF_ANON,
+			Circuits:  &zetosignerapi.Circuits{},
+			Variant:   types.ZetoVariant_V1,
+		},
+	}
+	handler := &transferHandler{}
+	encodeTransactionDataFunc = dummyEncodeTxData
+
+	findAttestationFunc = numericProofAttestation("1")
+	resp, err := handler.Prepare(ctx, tx, req)
+	require.NoError(t, err)
+
+	var fn abi.Entry
+	require.NoError(t, json.Unmarshal([]byte(resp.Transaction.FunctionAbiJson), &fn))
+	assert.Equal(t, "bytes", fn.Inputs[2].Type)
+
+	var params map[string]any
+	require.NoError(t, json.Unmarshal([]byte(resp.Transaction.ParamsJson), &params))
+	proofHex, ok := params["proof"].(string)
+	require.True(t, ok, "proof should be packed as hex bytes")
+	// the packed Groth16 tuple is 8 static uint256 words
+	assert.Len(t, pldtypes.MustParseHexBytes(proofHex), 8*32)
+	assert.Contains(t, params, "input")
+	assert.Contains(t, params, "output")
+
+	// the encoded calldata must be accepted by the packed transfer ABI
+	_, err = fn.EncodeCallDataJSONCtx(ctx, []byte(resp.Transaction.ParamsJson))
+	require.NoError(t, err)
+
+	findAttestationFunc = numericProofAttestation("not-a-number")
+	_, err = handler.Prepare(ctx, tx, req)
+	assert.ErrorContains(t, err, "PD210050")
 }

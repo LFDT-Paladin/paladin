@@ -28,6 +28,21 @@ func TestNonFungibleZetoSuite(t *testing.T) {
 	})
 }
 
+// TestNonFungibleZetoV1Suite runs the same scenario against the zeto-contracts ~v0.5.x Zeto_NfAnon, on a domain
+// configured with variants. The private ABI is IZetoNonFungible_V0 for both; the variant changes the on-chain
+// transfer calldata (packed `bytes proof` instead of the discrete proof tuple).
+func TestNonFungibleZetoV1Suite(t *testing.T) {
+	if !helpers.ZetoZKArtifactsPresent(types.ZetoVariant_V1) {
+		t.Skip("ZKP artifacts missing for V1 (extract with Gradle :domains:zeto:extractZetoZkpVariants)")
+	}
+	suite.Run(t, &nonFungibleTestSuiteHelper{
+		zetoDomainTestSuite: zetoDomainTestSuite{
+			variant:       types.ZetoVariant_V1,
+			contractsFile: "./zeto/config-for-deploy-non-fungible-v1.yaml",
+		},
+	})
+}
+
 type nonFungibleTestSuiteHelper struct {
 	zetoDomainTestSuite
 }
