@@ -11,9 +11,6 @@ await copyFile('../../solidity/artifacts/contracts/domains/interfaces/IZetoFungi
 
 await copyFile('../../solidity/artifacts/contracts/domains/interfaces/IZetoFungible_V1.sol/IZetoFungible_V1.json', 'src/domains/abis/IZetoFungible_V1.json');
 
-// download the zeto anon contract ABI
-const tmpDir = await downloadZetoAbis();
-
 // the SDK only supports the latest Zeto version.
 // Keep this root aligned with zetoVersions[].zkpRoot in domains/zeto/build.gradle.
 const zetoZkpRoot = '../../domains/zeto/zkp/v0.5.1/artifacts/contracts';
