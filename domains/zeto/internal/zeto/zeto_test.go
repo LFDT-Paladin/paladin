@@ -910,9 +910,9 @@ func TestSign(t *testing.T) {
 	input2, _ := poseidon.Hash([]*big.Int{inputValues[1], salt2, alice.PublicKey.X, alice.PublicKey.Y})
 	inputCommitments := []string{input1.Text(16), input2.Text(16)}
 
-	inputValueInts := []uint64{inputValues[0].Uint64(), inputValues[1].Uint64()}
+	inputValueInts := []string{inputValues[0].Text(10), inputValues[1].Text(10)}
 	inputSalts := []string{salt1.Text(16), salt2.Text(16)}
-	outputValueInts := []uint64{outputValues[0].Uint64(), outputValues[1].Uint64()}
+	outputValueInts := []string{outputValues[0].Text(10), outputValues[1].Text(10)}
 
 	alicePubKey := zetosigner.EncodeBabyJubJubPublicKey(alice.PublicKey)
 	bobPubKey := zetosigner.EncodeBabyJubJubPublicKey(bob.PublicKey)

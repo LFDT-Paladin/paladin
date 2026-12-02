@@ -265,20 +265,20 @@ func TestValidateTransferParams(t *testing.T) {
 func TestMarshalTokenSecrets(t *testing.T) {
 	tests := []struct {
 		name      string
-		input     []uint64
-		output    []uint64
+		input     []string
+		output    []string
 		expectErr bool
 	}{
 		{
 			name:      "valid input and output",
-			input:     []uint64{1, 2, 3},
-			output:    []uint64{4, 5, 6},
+			input:     []string{"1", "2", "3"},
+			output:    []string{"4", "5", "6"},
 			expectErr: false,
 		},
 		{
 			name:      "empty input and output",
-			input:     []uint64{},
-			output:    []uint64{},
+			input:     []string{},
+			output:    []string{},
 			expectErr: false,
 		},
 		{

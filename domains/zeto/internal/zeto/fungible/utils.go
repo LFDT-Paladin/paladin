@@ -88,7 +88,7 @@ func validateAmountParam(ctx context.Context, amount *pldtypes.HexUint256, i int
 	if amount == nil {
 		return i18n.NewError(ctx, msgs.MsgNoParamAmount, i)
 	}
-	if amount.Int().Sign() != 1 {
+	if amount.Int().Sign() != 1 || amount.Int().Cmp(MAX_TRANSFER_AMOUNT) >= 0 {
 		return i18n.NewError(ctx, msgs.MsgParamAmountInRange, i)
 	}
 	return nil
@@ -339,7 +339,7 @@ type transferProvingRequest struct {
 func formatTransferProvingRequest(ctx context.Context, r *transferProvingRequest) ([]byte, error) {
 	inputSize := common.GetCircuitSize(len(r.inputCoins), len(r.outputCoins))
 	inputCommitments := make([]string, inputSize)
-	inputValueInts := make([]uint64, inputSize)
+	inputValues := make([]string, inputSize)
 	inputSalts := make([]string, inputSize)
 	inputOwner := r.inputCoins[0].Owner.String()
 	for i := 0; i < inputSize; i++ {
@@ -350,24 +350,26 @@ func formatTransferProvingRequest(ctx context.Context, r *transferProvingRequest
 				return nil, i18n.NewError(ctx, msgs.MsgErrorHashInputState, err)
 			}
 			inputCommitments[i] = hash.Int().Text(16)
-			inputValueInts[i] = coin.Amount.Int().Uint64()
+			inputValues[i] = coin.Amount.Int().Text(10)
 			inputSalts[i] = coin.Salt.Int().Text(16)
 		} else {
 			inputCommitments[i] = "0"
+			inputValues[i] = "0"
 			inputSalts[i] = "0"
 		}
 	}
 
-	outputValueInts := make([]uint64, inputSize)
+	outputValues := make([]string, inputSize)
 	outputSalts := make([]string, inputSize)
 	outputOwners := make([]string, inputSize)
 	for i := 0; i < inputSize; i++ {
 		if i < len(r.outputCoins) {
 			coin := r.outputCoins[i]
-			outputValueInts[i] = coin.Amount.Int().Uint64()
+			outputValues[i] = coin.Amount.Int().Text(10)
 			outputSalts[i] = coin.Salt.Int().Text(16)
 			outputOwners[i] = coin.Owner.String()
 		} else {
+			outputValues[i] = "0"
 			outputSalts[i] = "0"
 			// Match zeto-js prepareProof + inflateOwners: padded output slots reuse the first
 			// output owner's BabyJub key (not an empty string), so the witness matches on-chain padding.
@@ -429,7 +431,7 @@ func formatTransferProvingRequest(ctx context.Context, r *transferProvingRequest
 		}
 		extras = protoExtras
 	}
-	tokenSecrets, err := marshalTokenSecrets(inputValueInts, outputValueInts)
+	tokenSecrets, err := marshalTokenSecrets(inputValues, outputValues)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalValuesFungible, err)
 	}
@@ -556,6 +558,19 @@ func spendRecipientsForLockInfo(ctx context.Context, params *types.CreateLockPar
 	return qualifiedRecipients(ctx, params.Recipients, txFrom)
 }
 
-func marshalTokenSecrets(input, output []uint64) ([]byte, error) {
+// marshalTokenSecrets encodes the coin values for the prover. The values are base-10 strings, so that they keep their
+// full precision; a padding slot carries "0".
+func marshalTokenSecrets(input, output []string) ([]byte, error) {
 	return json.Marshal(corepb.TokenSecrets_Fungible{InputValues: input, OutputValues: output})
+}
+
+// newRemainderAmount returns the amount of the remainder (change) coin for inputs that total more than is being
+// spent. The remainder is an output of the proof, so it has the same upper bound as every other output: the circuits
+// only accept output values in [0, 2^100). Inputs can legitimately total more than that (each is below 2^100, and up
+// to MAX_INPUT_COUNT are used), so this is checked here rather than left to fail in witness generation.
+func newRemainderAmount(ctx context.Context, remainder *big.Int) (*pldtypes.HexUint256, error) {
+	if remainder.Cmp(MAX_TRANSFER_AMOUNT) >= 0 {
+		return nil, i18n.NewError(ctx, msgs.MsgRemainderAmountInRange, remainder.Text(10))
+	}
+	return (*pldtypes.HexUint256)(new(big.Int).Set(remainder)), nil
 }

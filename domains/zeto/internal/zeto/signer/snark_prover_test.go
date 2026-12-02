@@ -65,9 +65,9 @@ func TestSnarkProve(t *testing.T) {
 	input2, _ := poseidon.Hash([]*big.Int{inputValues[1], salt2, alice.PublicKey.X, alice.PublicKey.Y})
 	inputCommitments := []string{input1.Text(16), input2.Text(16)}
 
-	inputValueInts := []uint64{inputValues[0].Uint64(), inputValues[1].Uint64()}
+	inputValueInts := []string{inputValues[0].Text(10), inputValues[1].Text(10)}
 	inputSalts := []string{salt1.Text(16), salt2.Text(16)}
-	outputValueInts := []uint64{outputValues[0].Uint64(), outputValues[1].Uint64()}
+	outputValueInts := []string{outputValues[0].Text(10), outputValues[1].Text(10)}
 
 	alicePubKey := common.EncodeBabyJubJubPublicKey(alice.PublicKey)
 	bobPubKey := common.EncodeBabyJubJubPublicKey(bob.PublicKey)
@@ -163,9 +163,9 @@ func TestConcurrentSnarkProofGeneration(t *testing.T) {
 	input2, _ := poseidon.Hash([]*big.Int{inputValues[1], salt2, alice.PublicKey.X, alice.PublicKey.Y})
 	inputCommitments := []string{input1.Text(16), input2.Text(16)}
 
-	inputValueInts := []uint64{inputValues[0].Uint64(), inputValues[1].Uint64()}
+	inputValueInts := []string{inputValues[0].Text(10), inputValues[1].Text(10)}
 	inputSalts := []string{salt1.Text(16), salt2.Text(16)}
-	outputValueInts := []uint64{outputValues[0].Uint64(), outputValues[1].Uint64()}
+	outputValueInts := []string{outputValues[0].Text(10), outputValues[1].Text(10)}
 
 	alicePubKey := common.EncodeBabyJubJubPublicKey(alice.PublicKey)
 	bobPubKey := common.EncodeBabyJubJubPublicKey(bob.PublicKey)
@@ -229,8 +229,8 @@ func TestSnarkProveErrorCircuit(t *testing.T) {
 	alice := common.NewTestKeypair()
 
 	tokenSecrets, err := json.Marshal(&pb.TokenSecrets_Fungible{
-		InputValues:  []uint64{30, 40},
-		OutputValues: []uint64{32, 38},
+		InputValues:  []string{"30", "40"},
+		OutputValues: []string{"32", "38"},
 	})
 	require.NoError(t, err)
 
@@ -269,8 +269,8 @@ func TestSnarkProveErrorInputs(t *testing.T) {
 	alice := common.NewTestKeypair()
 
 	tokenSecrets, err := json.Marshal(&pb.TokenSecrets_Fungible{
-		InputValues:  []uint64{30, 40},
-		OutputValues: []uint64{32, 38},
+		InputValues:  []string{"30", "40"},
+		OutputValues: []string{"32", "38"},
 	})
 	require.NoError(t, err)
 
@@ -320,9 +320,9 @@ func TestSnarkProveErrorLoadcircuits(t *testing.T) {
 	input2, _ := poseidon.Hash([]*big.Int{inputValues[1], salt2, alice.PublicKey.X, alice.PublicKey.Y})
 	inputCommitments := []string{input1.Text(16), input2.Text(16)}
 
-	inputValueInts := []uint64{inputValues[0].Uint64(), inputValues[1].Uint64()}
+	inputValueInts := []string{inputValues[0].Text(10), inputValues[1].Text(10)}
 	inputSalts := []string{salt1.Text(16), salt2.Text(16)}
-	outputValueInts := []uint64{outputValues[0].Uint64(), outputValues[1].Uint64()}
+	outputValueInts := []string{outputValues[0].Text(10), outputValues[1].Text(10)}
 
 	alicePubKey := common.EncodeBabyJubJubPublicKey(alice.PublicKey)
 	bobPubKey := common.EncodeBabyJubJubPublicKey(bob.PublicKey)
@@ -380,9 +380,9 @@ func TestSnarkProveErrorGenerateProof(t *testing.T) {
 	input2, _ := poseidon.Hash([]*big.Int{inputValues[1], salt2, alice.PublicKey.X, alice.PublicKey.Y})
 	inputCommitments := []string{input1.Text(16), input2.Text(16)}
 
-	inputValueInts := []uint64{inputValues[0].Uint64(), inputValues[1].Uint64()}
+	inputValueInts := []string{inputValues[0].Text(10), inputValues[1].Text(10)}
 	inputSalts := []string{salt1.Text(16), salt2.Text(16)}
-	outputValueInts := []uint64{outputValues[0].Uint64(), outputValues[1].Uint64()}
+	outputValueInts := []string{outputValues[0].Text(10), outputValues[1].Text(10)}
 
 	tokenSecrets, err := json.Marshal(&pb.TokenSecrets_Fungible{
 		InputValues:  inputValueInts,
@@ -438,9 +438,9 @@ func TestSnarkProveErrorGenerateProof2(t *testing.T) {
 	input2, _ := poseidon.Hash([]*big.Int{inputValues[1], salt2, alice.PublicKey.X, alice.PublicKey.Y})
 	inputCommitments := []string{input1.Text(16), input2.Text(16)}
 
-	inputValueInts := []uint64{inputValues[0].Uint64(), inputValues[1].Uint64()}
+	inputValueInts := []string{inputValues[0].Text(10), inputValues[1].Text(10)}
 	inputSalts := []string{salt1.Text(16), salt2.Text(16)}
-	outputValueInts := []uint64{outputValues[0].Uint64(), outputValues[1].Uint64()}
+	outputValueInts := []string{outputValues[0].Text(10), outputValues[1].Text(10)}
 
 	alicePubKey := common.EncodeBabyJubJubPublicKey(alice.PublicKey)
 	bobPubKey := common.EncodeBabyJubJubPublicKey(bob.PublicKey)

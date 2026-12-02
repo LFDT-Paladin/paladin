@@ -710,8 +710,8 @@ func TestFormatTransferProvingRequestOutputsDetermineSize(t *testing.T) {
 
 	var secrets corepb.TokenSecrets_Fungible
 	require.NoError(t, json.Unmarshal(provingReq.Common.TokenSecrets, &secrets))
-	assert.Equal(t, []uint64{75, 0, 0, 0, 0, 0, 0, 0, 0, 0}, secrets.InputValues)
-	assert.Equal(t, []uint64{10, 5, 60, 0, 0, 0, 0, 0, 0, 0}, secrets.OutputValues)
+	assert.Equal(t, []string{"75", "0", "0", "0", "0", "0", "0", "0", "0", "0"}, secrets.InputValues)
+	assert.Equal(t, []string{"10", "5", "60", "0", "0", "0", "0", "0", "0", "0"}, secrets.OutputValues)
 }
 
 func TestTransferPrepareOutputsDetermineSize(t *testing.T) {

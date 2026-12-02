@@ -54,8 +54,8 @@ enum TokenType {
 }
 
 message TokenSecrets_Fungible {
-  repeated uint64 inputValues = 1;
-  repeated uint64 outputValues = 2;
+  repeated string inputValues = 1;
+  repeated string outputValues = 2;
 }
 
 message TokenSecrets_NonFungible {

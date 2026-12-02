@@ -126,8 +126,8 @@ func signForVariant(t *testing.T, prover *snarkProver, variant uint64) error {
 	salt2 := crypto.NewSalt()
 	input2, _ := poseidon.Hash([]*big.Int{inputValues[1], salt2, alice.PublicKey.X, alice.PublicKey.Y})
 	tokenSecrets, err := json.Marshal(&pb.TokenSecrets_Fungible{
-		InputValues:  []uint64{30, 40},
-		OutputValues: []uint64{32, 38},
+		InputValues:  []string{"30", "40"},
+		OutputValues: []string{"32", "38"},
 	})
 	require.NoError(t, err)
 

@@ -312,7 +312,7 @@ async function main(): Promise<boolean> {
   );
   receipt = await zetoCash
     .using(paladin3)
-    .delegateLockV1(investor2, {
+    .delegateLock(investor2, {
       lockId: cashLockId,
       delegateArgs: cashDelegateArgs,
       newSpender: atom.address,

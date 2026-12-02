@@ -173,11 +173,14 @@ func (h *transferHandler) Assemble(ctx context.Context, tx *types.ParsedTransact
 	remainder := big.NewInt(0).Sub(inputStates.total, expectedTotal)
 	if remainder.Sign() > 0 {
 		// add the remainder as an output to the sender themselves
-		remainderHex := pldtypes.HexUint256(*remainder)
+		remainderAmount, err := newRemainderAmount(ctx, remainder)
+		if err != nil {
+			return nil, err
+		}
 		remainderParams := []*types.FungibleTransferParamEntry{
 			{
 				To:     tx.Transaction.From,
-				Amount: &remainderHex,
+				Amount: remainderAmount,
 			},
 		}
 		returnedCoins, returnedStates, err := prepareOutputsForTransfer(ctx, useNullifiers, remainderParams, req.ResolvedVerifiers, h.stateSchemas.CoinSchema, h.name)

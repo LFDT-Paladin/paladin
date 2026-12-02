@@ -145,7 +145,11 @@ func (h *withdrawHandler) Assemble(ctx context.Context, tx *types.ParsedTransact
 	}
 
 	remainder := big.NewInt(0).Sub(inputStates.total, amount.Int())
-	outputCoin, outputState, err := h.prepareOutput(ctx, useNullifiers, pldtypes.MustParseHexUint256(remainder.Text(10)), resolvedSender)
+	remainderAmount, err := newRemainderAmount(ctx, remainder)
+	if err != nil {
+		return nil, err
+	}
+	outputCoin, outputState, err := h.prepareOutput(ctx, useNullifiers, remainderAmount, resolvedSender)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorPrepTxOutputs, err)
 	}
@@ -309,7 +313,7 @@ func (h *withdrawHandler) prepareOutput(ctx context.Context, useNullifiers bool,
 func (h *withdrawHandler) formatProvingRequest(ctx context.Context, inputCoins []*types.ZetoCoin, outputCoin *types.ZetoCoin, circuit *zetosignerapi.Circuit, tokenName, stateQueryContext string, contractAddress *pldtypes.EthAddress) ([]byte, error) {
 	inputSize := common.GetInputSize(len(inputCoins))
 	inputCommitments := make([]string, inputSize)
-	inputValueInts := make([]uint64, inputSize)
+	inputValues := make([]string, inputSize)
 	inputSalts := make([]string, inputSize)
 	inputOwner := inputCoins[0].Owner.String()
 	for i := 0; i < inputSize; i++ {
@@ -320,10 +324,11 @@ func (h *withdrawHandler) formatProvingRequest(ctx context.Context, inputCoins [
 				return nil, i18n.NewError(ctx, msgs.MsgErrorHashInputState, err)
 			}
 			inputCommitments[i] = hash.Int().Text(16)
-			inputValueInts[i] = coin.Amount.Int().Uint64()
+			inputValues[i] = coin.Amount.Int().Text(10)
 			inputSalts[i] = coin.Salt.Int().Text(16)
 		} else {
 			inputCommitments[i] = "0"
+			inputValues[i] = "0"
 			inputSalts[i] = "0"
 		}
 	}
@@ -333,7 +338,7 @@ func (h *withdrawHandler) formatProvingRequest(ctx context.Context, inputCoins [
 		return nil, i18n.NewError(ctx, msgs.MsgErrorHashOutputState, err)
 	}
 	outputCommitment := hash.Int().Text(16)
-	outputValueInt := outputCoin.Amount.Int().Uint64()
+	outputValue := outputCoin.Amount.Int().Text(10)
 	outputSalt := outputCoin.Salt.Int().Text(16)
 	outputOwner := outputCoin.Owner.String()
 
@@ -362,7 +367,7 @@ func (h *withdrawHandler) formatProvingRequest(ctx context.Context, inputCoins [
 		extras = protoExtras
 	}
 
-	tokenSecrets, err := marshalTokenSecrets(inputValueInts, []uint64{outputValueInt})
+	tokenSecrets, err := marshalTokenSecrets(inputValues, []string{outputValue})
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalValuesFungible, err)
 	}

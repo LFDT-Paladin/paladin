@@ -30,8 +30,8 @@ import (
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/domain"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/plugintk"
 	pb "github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
-	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"github.com/hyperledger-firefly/signer/pkg/abi"
+	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -288,7 +288,7 @@ func (h *depositHandler) kycExtras(ctx context.Context, tx *types.ParsedTransact
 func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins []*types.ZetoCoin, circuit *zetosignerapi.Circuit, extras []byte) ([]byte, error) {
 	outputSize := common.GetInputSize(len(outputCoins))
 	outputCommitments := make([]string, outputSize)
-	outputValueInts := make([]uint64, outputSize)
+	outputValues := make([]string, outputSize)
 	outputSalts := make([]string, outputSize)
 	outputOwners := make([]string, outputSize)
 	for i := 0; i < outputSize; i++ {
@@ -298,12 +298,12 @@ func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins [
 			return nil, i18n.NewError(ctx, msgs.MsgErrorHashInputState, err)
 		}
 		outputCommitments[i] = hash.Int().Text(16)
-		outputValueInts[i] = coin.Amount.Int().Uint64()
+		outputValues[i] = coin.Amount.Int().Text(10)
 		outputSalts[i] = coin.Salt.Int().Text(16)
 		outputOwners[i] = coin.Owner.String()
 	}
 
-	tokenSecrets, err := marshalTokenSecrets([]uint64{}, outputValueInts)
+	tokenSecrets, err := marshalTokenSecrets([]string{}, outputValues)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalValuesFungible, err)
 	}

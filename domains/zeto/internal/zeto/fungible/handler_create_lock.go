@@ -195,10 +195,14 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 	var assembledInfoStates []*pb.NewState
 	remainderAmount := big.NewInt(0).Sub(inputs.total, lockedTotal)
 	if remainderAmount.Sign() > 0 {
+		remainder, err := newRemainderAmount(ctx, remainderAmount)
+		if err != nil {
+			return nil, err
+		}
 		remainderOutputEntries := []*types.FungibleTransferParamEntry{
 			{
 				To:     tx.Transaction.From,
-				Amount: pldtypes.Uint64ToUint256(remainderAmount.Uint64()),
+				Amount: remainder,
 			},
 		}
 		remainderOutputCoins, remainderOutputStates, err = prepareOutputsForTransfer(ctx, useNullifiers, remainderOutputEntries, req.ResolvedVerifiers, h.stateSchemas.CoinSchema, h.name)
