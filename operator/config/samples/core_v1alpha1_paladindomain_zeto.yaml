@@ -112,6 +112,25 @@ spec:
                   "name": "nf_anon"
                 }
               }
+            },
+            {
+              "name": "Zeto_NfAnonNullifier",
+              "circuits": {
+                "deposit": {
+                  "name": "not_implemented"
+                },
+                "withdraw": {
+                  "name": "not_implemented"
+                },
+                "transfer": {
+                  "name": "nf_anon_nullifier_transfer",
+                  "usesNullifiers": true
+                },
+                "transferLocked": {
+                  "name": "nf_anon_nullifier_transfer",
+                  "usesNullifiers": true
+                }
+              }
             }
           ]
         }

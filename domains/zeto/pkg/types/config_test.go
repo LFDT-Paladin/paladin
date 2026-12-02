@@ -85,11 +85,13 @@ func TestResolveVariantsMultipleVariants(t *testing.T) {
 }
 
 func TestResolveVariantsNonFungibleAtV1(t *testing.T) {
-	dv, err := resolveVariantsJSON(t, `{"variants": {"V1": {"implementations": [{"name": "Zeto_NfAnon"}]}}}`)
+	dv, err := resolveVariantsJSON(t, `{"variants": {"V1": {"implementations": [{"name": "Zeto_NfAnon"}, {"name": "Zeto_NfAnonNullifier"}]}}}`)
 	require.NoError(t, err)
-	impl, err := dv.GetImplementation(t.Context(), ZetoVariant_V1, "Zeto_NfAnon")
-	require.NoError(t, err)
-	assert.Equal(t, "Zeto_NfAnon", impl.RegisteredName)
+	for _, name := range []string{"Zeto_NfAnon", "Zeto_NfAnonNullifier"} {
+		impl, err := dv.GetImplementation(t.Context(), ZetoVariant_V1, name)
+		require.NoError(t, err)
+		assert.Equal(t, name, impl.RegisteredName)
+	}
 }
 
 func TestResolveVariantsNoDefault(t *testing.T) {
@@ -130,10 +132,6 @@ func TestResolveVariantsErrors(t *testing.T) {
 		"duplicate registered name": {
 			config: `{"variants": {"V0": {"implementations": [{"name": "Zeto_Anon"}]}, "V1": {"implementations": [{"name": "Zeto_Anon"}]}}, "defaultVariant": "V1"}`,
 			err:    "PD210159",
-		},
-		"non-fungible at V1": {
-			config: `{"variants": {"V1": {"implementations": [{"name": "Zeto_NfAnonNullifier"}]}}}`,
-			err:    "PD210162",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

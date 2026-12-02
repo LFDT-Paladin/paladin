@@ -215,3 +215,45 @@ func CryptoRandBN254() (*big.Int, error) {
 	}
 	return tokenValue, nil
 }
+
+// GenerateMerkleProofs generates a Merkle proof for each leaf index against the tree's current root, padded with empty
+// proofs (disabled) up to targetSize because Zeto circuits take fixed-size inputs.
+func GenerateMerkleProofs(ctx context.Context, smtSpec *MerkleTreeSpec, indexes []*big.Int, targetSize int) (*corepb.MerkleProofObject, error) {
+	// verify that the input UTXOs have been indexed by the Merkle tree DB
+	// and generate a merkle proof for each
+	mtRoot := smtSpec.Tree.Root()
+	proofs, _, err := smtSpec.Tree.GenerateProofs(ctx, indexes, mtRoot)
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorGenerateMTP, err)
+	}
+	var mps []*corepb.MerkleProof
+	var enabled []bool
+	for i, proof := range proofs {
+		cp, err := proof.ToCircomVerifierProof(indexes[i], indexes[i], mtRoot, smtSpec.Levels)
+		if err != nil {
+			return nil, i18n.NewError(ctx, msgs.MsgErrorConvertToCircomProof, err)
+		}
+		proofSiblings := make([]string, len(cp.Siblings)-1)
+		for i, s := range cp.Siblings[0 : len(cp.Siblings)-1] {
+			proofSiblings[i] = s.BigInt().Text(16)
+		}
+		p := corepb.MerkleProof{
+			Nodes: proofSiblings,
+		}
+		mps = append(mps, &p)
+		enabled = append(enabled, true)
+	}
+	// if the proofs are less than the target size, we need to fill the rest with empty proofs
+	size := len(mps)
+	for i := size; i < targetSize; i++ {
+		mps = append(mps, smtSpec.EmptyProof)
+		enabled = append(enabled, false)
+	}
+	smtProof := &corepb.MerkleProofObject{
+		Root:         mtRoot.BigInt().Text(16),
+		MerkleProofs: mps,
+		Enabled:      enabled,
+	}
+
+	return smtProof, nil
+}

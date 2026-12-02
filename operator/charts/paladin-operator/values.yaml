@@ -168,6 +168,8 @@ smartContractDeployments:
     from: ""
   zetoG16NfAnon:
     from: ""
+  zetoG16NfAnonNullifierTransfer:
+    from: ""
   zetoPoseidonUnit2l:
     from: ""
   zetoPoseidonUnit3l:
@@ -185,6 +187,8 @@ smartContractDeployments:
   zetoImplAnonNullifierKyc:
     from: ""
   zetoImplNfAnon:
+    from: ""
+  zetoImplNfAnonNullifier:
     from: ""
   zetoFactory:
     from: ""
@@ -208,6 +212,8 @@ transactionInvokes:
   zetoAnonNullifierKyc:
     from: ""
   zetoNfAnon:
+    from: ""
+  zetoNfAnonNullifier:
     from: ""
 
     

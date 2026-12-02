@@ -28,9 +28,9 @@ func TestNonFungibleZetoSuite(t *testing.T) {
 	})
 }
 
-// TestNonFungibleZetoV1Suite runs the same scenario against the zeto-contracts ~v0.5.x Zeto_NfAnon, on a domain
-// configured with variants. The private ABI is IZetoNonFungible_V0 for both; the variant changes the on-chain
-// transfer calldata (packed `bytes proof` instead of the discrete proof tuple).
+// TestNonFungibleZetoV1Suite runs the same scenarios against the zeto-contracts ~v0.5.x tokens, on a domain configured
+// with variants. The private ABI is IZetoNonFungible_V0 for every variant; the variant changes the on-chain transfer
+// calldata (packed `bytes proof` instead of the discrete proof tuple and public inputs).
 func TestNonFungibleZetoV1Suite(t *testing.T) {
 	if !helpers.ZetoZKArtifactsPresent(types.ZetoVariant_V1) {
 		t.Skip("ZKP artifacts missing for V1 (extract with Gradle :domains:zeto:extractZetoZkpVariants)")
@@ -49,6 +49,10 @@ type nonFungibleTestSuiteHelper struct {
 
 func (s *nonFungibleTestSuiteHelper) Test_Zeto_NfAnon() {
 	s.testZeto(s.T(), constants.TOKEN_NF_ANON, false)
+}
+
+func (s *nonFungibleTestSuiteHelper) Test_Zeto_NfAnonNullifier() {
+	s.testZeto(s.T(), constants.TOKEN_NF_ANON_NULLIFIER, true)
 }
 
 func (s *nonFungibleTestSuiteHelper) testZeto(t *testing.T, tokenName string, isNullifiersToken bool) {

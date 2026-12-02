@@ -20,7 +20,6 @@ import (
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/msgs"
-	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/constants"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner/zetosignerapi"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/domain"
@@ -119,10 +118,6 @@ func newDomainVariants(ctx context.Context, impls map[ZetoVariant][]*DomainContr
 				return nil, i18n.NewError(ctx, msgs.MsgDuplicateZetoImplementation, c.Name, v)
 			}
 			names[c.Name] = true
-			// Zeto_NfAnon builds the 0.5.x packed-proof calldata at V1. The nullifier non-fungible handlers do not yet.
-			if v != ZetoVariant_V0 && c.Name == constants.TOKEN_NF_ANON_NULLIFIER {
-				return nil, i18n.NewError(ctx, msgs.MsgZetoNonFungibleVariantUnsupported, c.Name)
-			}
 			if c.RegisteredName == "" {
 				c.RegisteredName = c.Name
 			}

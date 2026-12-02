@@ -36,6 +36,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/domain"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	pb "github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
+	"github.com/LFDT-Paladin/smt/pkg/utxo"
 	"github.com/hyperledger-firefly/signer/pkg/abi"
 	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"github.com/iden3/go-iden3-crypto/babyjub"
@@ -968,6 +969,35 @@ func TestSign(t *testing.T) {
 	res, err = z.Sign(context.Background(), req)
 	assert.NoError(t, err)
 	assert.Len(t, res.Payload, 32)
+}
+
+func TestCalculateStateNullifier(t *testing.T) {
+	ctx := context.Background()
+	sk := big.NewInt(123456789)
+	salt := crypto.NewSalt()
+
+	coin := types.ZetoCoin{Salt: (*pldtypes.HexUint256)(salt), Amount: pldtypes.Int64ToInt256(12345)}
+	n, err := calculateStateNullifier(ctx, []byte(pldtypes.JSONString(coin)), sk)
+	require.NoError(t, err)
+	expected, err := signercommon.CalculateNullifier(big.NewInt(12345), salt, sk)
+	require.NoError(t, err)
+	assert.Equal(t, expected, n)
+
+	// a non-fungible token is hashed with its token ID and URI, as the nf_anon_nullifier circuits check
+	nft := types.ZetoNFToken{Salt: (*pldtypes.HexUint256)(salt), URI: "https://example.com/1", TokenID: pldtypes.MustParseHexUint256("0x42")}
+	n, err = calculateStateNullifier(ctx, []byte(pldtypes.JSONString(nft)), sk)
+	require.NoError(t, err)
+	uriHash, err := utxo.HashTokenUri(nft.URI)
+	require.NoError(t, err)
+	expected, err = signercommon.CalculateNonFungibleNullifier(big.NewInt(0x42), uriHash, salt, sk)
+	require.NoError(t, err)
+	assert.Equal(t, expected, n)
+
+	_, err = calculateStateNullifier(ctx, []byte(`{"tokenID":"0x42"}`), sk)
+	assert.ErrorContains(t, err, "PD210170")
+
+	_, err = calculateStateNullifier(ctx, []byte(`not json`), sk)
+	assert.Error(t, err)
 }
 
 func TestValidateStateHashes(t *testing.T) {

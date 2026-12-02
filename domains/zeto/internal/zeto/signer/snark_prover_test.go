@@ -514,7 +514,7 @@ func TestSerializeProofResponse(t *testing.T) {
 		UsesNullifiers: false,
 		UsesEncryption: true,
 	}
-	bytes, err := serializeProofResponse(circuit, &snark)
+	bytes, err := serializeProofResponse(circuit, pb.TokenType_fungible, &snark)
 	assert.NoError(t, err)
 	assert.Equal(t, 118, len(bytes))
 
@@ -528,7 +528,7 @@ func TestSerializeProofResponse(t *testing.T) {
 		UsesNullifiers: false,
 		UsesEncryption: true,
 	}
-	bytes, err = serializeProofResponse(circuit, &snark)
+	bytes, err = serializeProofResponse(circuit, pb.TokenType_fungible, &snark)
 	assert.NoError(t, err)
 	require.NoError(t, proto.Unmarshal(bytes, &provingRes))
 	assert.Equal(t, "15", provingRes.PublicInputs["encryptionNonce"])
@@ -541,7 +541,7 @@ func TestSerializeProofResponse(t *testing.T) {
 		UsesNullifiers: true,
 		UsesEncryption: false,
 	}
-	bytes, err = serializeProofResponse(circuit, &snark)
+	bytes, err = serializeProofResponse(circuit, pb.TokenType_fungible, &snark)
 	assert.NoError(t, err)
 	assert.Equal(t, 66, len(bytes))
 
@@ -556,7 +556,7 @@ func TestSerializeProofResponse(t *testing.T) {
 		UsesNullifiers: false,
 		UsesEncryption: true,
 	}
-	bytes, err = serializeProofResponse(circuit, &snark)
+	bytes, err = serializeProofResponse(circuit, pb.TokenType_fungible, &snark)
 	assert.NoError(t, err)
 	assert.Equal(t, 202, len(bytes))
 
@@ -567,7 +567,7 @@ func TestSerializeProofResponse(t *testing.T) {
 		UsesNullifiers: true,
 		UsesEncryption: false,
 	}
-	bytes, err = serializeProofResponse(circuit, &snark)
+	bytes, err = serializeProofResponse(circuit, pb.TokenType_fungible, &snark)
 	assert.NoError(t, err)
 	assert.Equal(t, 84, len(bytes))
 
@@ -577,7 +577,7 @@ func TestSerializeProofResponse(t *testing.T) {
 		UsesNullifiers: true,
 		UsesEncryption: false,
 	}
-	bytes, err = serializeProofResponse(circuit, &snark)
+	bytes, err = serializeProofResponse(circuit, pb.TokenType_fungible, &snark)
 	assert.NoError(t, err)
 	assert.Equal(t, 66, len(bytes))
 
@@ -592,7 +592,7 @@ func TestSerializeProofResponse(t *testing.T) {
 		UsesNullifiers: true,
 		UsesEncryption: false,
 	}
-	bytes, err = serializeProofResponse(circuit, &snark)
+	bytes, err = serializeProofResponse(circuit, pb.TokenType_fungible, &snark)
 	assert.NoError(t, err)
 	assert.Equal(t, 85, len(bytes))
 }
@@ -698,10 +698,17 @@ func TestNewWitnessInputs(t *testing.T) {
 		{
 			name:       "Valid non-fungible nullifier witness inputs",
 			tokenType:  pb.TokenType_nunFungible,
-			circuit:    &zetosignerapi.Circuit{Name: "nf_anon_nullifier", Type: zetosignerapi.Transfer, UsesNullifiers: true},
-			extras:     nil,
-			expectType: &wtns.NonFungibleWitnessInputs{},
+			circuit:    &zetosignerapi.Circuit{Name: "nf_anon_nullifier_transfer", Type: zetosignerapi.Transfer, UsesNullifiers: true},
+			extras:     &pb.ProvingRequestExtras_Nullifiers{},
+			expectType: &wtns.NonFungibleNullifierWitnessInputs{},
 			expectErr:  false,
+		},
+		{
+			name:      "Non-fungible nullifier witness inputs without nullifier extras",
+			tokenType: pb.TokenType_nunFungible,
+			circuit:   &zetosignerapi.Circuit{Name: "nf_anon_nullifier_transfer", Type: zetosignerapi.Transfer, UsesNullifiers: true},
+			extras:    nil,
+			expectErr: true,
 		},
 		{
 			name:       "Valid fungible encryption witness inputs",
@@ -1142,4 +1149,30 @@ func (twc *testWitnessMock) Assemble(ctx context.Context, keyEntry *core.KeyEntr
 		return nil, fmt.Errorf("assemble error")
 	}
 	return map[string]interface{}{"key": "value"}, nil
+}
+
+func TestSerializeProofResponseNonFungible(t *testing.T) {
+	snark := types.ZKProof{
+		Proof: &types.ProofData{
+			A: []string{"a"},
+			B: [][]string{{"b1.1", "b1.2"}, {"b2.1", "b2.2"}},
+			C: []string{"c"},
+		},
+		// nf_anon_nullifier_transfer public signals: [nullifier, root, outputCommitment]
+		PubSignals: []string{"111", "222", "333"},
+	}
+	var provingRes pb.ProvingResponse
+
+	circuit := &zetosignerapi.Circuit{Name: "nf_anon_nullifier_transfer", Type: zetosignerapi.Transfer, UsesNullifiers: true}
+	bytes, err := serializeProofResponse(circuit, pb.TokenType_nunFungible, &snark)
+	require.NoError(t, err)
+	require.NoError(t, proto.Unmarshal(bytes, &provingRes))
+	assert.Equal(t, map[string]string{"nullifier": "111", "root": "222"}, provingRes.PublicInputs)
+
+	circuit = &zetosignerapi.Circuit{Name: "nf_anon", Type: zetosignerapi.Transfer}
+	bytes, err = serializeProofResponse(circuit, pb.TokenType_nunFungible, &snark)
+	require.NoError(t, err)
+	provingRes.Reset()
+	require.NoError(t, proto.Unmarshal(bytes, &provingRes))
+	assert.Empty(t, provingRes.PublicInputs)
 }

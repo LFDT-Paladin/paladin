@@ -6,10 +6,20 @@ contracts:
   # the Zeto factory is a CloneFactory, which needs implementation
   # contracts to be set
   implementations:
-    # Linked by the v0.5.x Zeto_NfAnon implementation
+    # Linked by the v0.5.x Zeto_NfAnon and Zeto_NfAnonNullifier implementations
     - name: ZetoLockableLib
       abiAndBytecode:
         path: ./helpers/abis/zkp/v0.5.1/ZetoLockableLib.json
+    # Linked by Zeto_NfAnonNullifier for its on-chain Merkle tree of UTXOs
+    - name: PoseidonUnit2L
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/Poseidon2.json
+    - name: PoseidonUnit3L
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/Poseidon3.json
+    - name: SmtLib
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/SmtLib.json
     - name: Groth16Verifier_NfAnon
       abiAndBytecode:
         path: ./helpers/abis/zkp/v0.5.1/Groth16Verifier_NfAnon.json
@@ -27,3 +37,22 @@ contracts:
       cloneable: true
       abiAndBytecode:
         path: ./helpers/abis/zkp/v0.5.1/Zeto_NfAnon.json
+    - name: Groth16Verifier_NfAnonNullifierTransfer
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/Groth16Verifier_NfAnonNullifierTransfer.json
+    - name: Zeto_NfAnonNullifier
+      verifier: Groth16Verifier_NfAnonNullifierTransfer
+      circuits:
+        transfer:
+          name: nf_anon_nullifier_transfer
+          usesNullifiers: true
+        transferLocked:
+          name: nf_anon_nullifier_transfer
+          usesNullifiers: true
+        deposit:
+          name: not_implemented
+        withdraw:
+          name: not_implemented
+      cloneable: true
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.5.1/Zeto_NfAnonNullifier.json

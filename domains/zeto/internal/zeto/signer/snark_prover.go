@@ -214,7 +214,7 @@ func (sp *snarkProver) Sign(ctx context.Context, algorithm, payloadType string, 
 		return nil, err
 	}
 
-	proofBytes, err := serializeProofResponse(circuit, proof)
+	proofBytes, err := serializeProofResponse(circuit, inputs.Common.TokenType, proof)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +232,7 @@ func getCircuit(inputs *pb.ProvingRequest) *zetosignerapi.Circuit {
 	return ret
 }
 
-func serializeProofResponse(circuit *zetosignerapi.Circuit, proof *types.ZKProof) ([]byte, error) {
+func serializeProofResponse(circuit *zetosignerapi.Circuit, tokenType pb.TokenType, proof *types.ZKProof) ([]byte, error) {
 	snark := pb.SnarkProof{}
 	snark.A = proof.Proof.A
 	snark.B = make([]*pb.B_Item, 0, len(proof.Proof.B))
@@ -246,7 +246,11 @@ func serializeProofResponse(circuit *zetosignerapi.Circuit, proof *types.ZKProof
 	publicInputs := make(map[string]string)
 	switch circuit.Type {
 	case zetosignerapi.Transfer, zetosignerapi.TransferLocked:
-		fillTransferPublicInputs(publicInputs, circuit, proof)
+		if tokenType == pb.TokenType_nunFungible {
+			fillNonFungibleTransferPublicInputs(publicInputs, circuit, proof)
+		} else {
+			fillTransferPublicInputs(publicInputs, circuit, proof)
+		}
 	case zetosignerapi.Withdraw:
 		if circuit.UsesNullifiers {
 			if !IsBatchCircuit(circuit.Name) {
@@ -265,6 +269,16 @@ func serializeProofResponse(circuit *zetosignerapi.Circuit, proof *types.ZKProof
 	}
 
 	return proto.Marshal(&res)
+}
+
+// fillNonFungibleTransferPublicInputs extracts the public inputs of a non-fungible transfer circuit. The nullifier
+// circuit (nf_anon_nullifier_transfer) spends a single token, and its public signals are ordered as declared:
+// [nullifier, root, outputCommitment].
+func fillNonFungibleTransferPublicInputs(publicInputs map[string]string, circuit *zetosignerapi.Circuit, proof *types.ZKProof) {
+	if circuit.UsesNullifiers {
+		publicInputs["nullifier"] = proof.PubSignals[0]
+		publicInputs["root"] = proof.PubSignals[1]
+	}
 }
 
 func fillTransferPublicInputs(publicInputs map[string]string, circuit *zetosignerapi.Circuit, proof *types.ZKProof) {
@@ -346,6 +360,13 @@ func newWitnessInputs(tokenType pb.TokenType, circuit *zetosignerapi.Circuit, ex
 		}, nil
 	case zetosignerapi.Transfer, zetosignerapi.TransferLocked:
 		if tokenType != pb.TokenType_fungible {
+			if circuit.UsesNullifiers {
+				nullifierExtras, err := extrasAs[*pb.ProvingRequestExtras_Nullifiers](extras, "non-fungible nullifier")
+				if err != nil {
+					return nil, err
+				}
+				return &wtns.NonFungibleNullifierWitnessInputs{Extras: nullifierExtras}, nil
+			}
 			return &wtns.NonFungibleWitnessInputs{}, nil
 		}
 		return newFungibleTransferWitnessInputs(circuit, extras, circuit.Type == zetosignerapi.TransferLocked)

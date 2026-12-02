@@ -18,11 +18,14 @@ package nonfungible
 import (
 	"context"
 	"encoding/json"
-	"strings"
+	"math/big"
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
+	"github.com/LFDT-Paladin/paladin/common/go/pkg/pldmsgs"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/msgs"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/common"
+	signercommon "github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/signer/common"
+	zetosmt "github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/smt"
 	corepb "github.com/LFDT-Paladin/paladin/domains/zeto/pkg/proto"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/types"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner/zetosignerapi"
@@ -31,6 +34,8 @@ import (
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/plugintk"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	pb "github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
+	"github.com/LFDT-Paladin/paladin/toolkit/pkg/smt"
+	"github.com/LFDT-Paladin/smt/pkg/sparse-merkle-tree/node"
 	"github.com/hyperledger-firefly/signer/pkg/abi"
 	"google.golang.org/protobuf/proto"
 )
@@ -69,17 +74,19 @@ var transferOnchainPackedABI = &abi.Entry{
 	},
 }
 
-// var transferABI_nullifiers = &abi.Entry{
-// 	Type: abi.Function,
-// 	Name: "transfer",
-// 	Inputs: abi.ParameterArray{
-// 		{Name: "nullifier", Type: "uint256"},
-// 		{Name: "output", Type: "uint256"},
-// 		{Name: "root", Type: "uint256"},
-// 		{Name: "proof", Type: "tuple", InternalType: "struct Commonlib.Proof", Components: common.ProofComponents},
-// 		{Name: "data", Type: "bytes"},
-// 	},
-// }
+// transferABINullifiers is the transfer shape of the zeto-contracts ~v0.2.x nullifier token (V0 variant), which
+// spends the token by its nullifier and carries the Merkle root and proof tuple as discrete parameters.
+var transferABINullifiers = &abi.Entry{
+	Type: abi.Function,
+	Name: types.METHOD_TRANSFER,
+	Inputs: abi.ParameterArray{
+		{Name: "nullifier", Type: "uint256"},
+		{Name: "output", Type: "uint256"},
+		{Name: "root", Type: "uint256"},
+		{Name: "proof", Type: "tuple", InternalType: "struct Commonlib.Proof", Components: common.ProofComponents},
+		{Name: "data", Type: "bytes"},
+	},
+}
 
 func NewTransferHandler(name string, callbacks plugintk.DomainCallbacks, nftSchema, merkleTreeRootSchema, merkleTreeNodeSchema *pb.StateSchema) *transferHandler {
 	return &transferHandler{
@@ -214,22 +221,27 @@ func (h *transferHandler) Prepare(ctx context.Context, tx *types.ParsedTransacti
 		"output": output,
 		"data":   data,
 	}
+	useNullifiers := common.IsNullifiersToken(tx.DomainConfig.TokenName)
 	if types.UseZetoOnchainPackedProofCalldata(tx.DomainConfig.Variant) {
+		// for the nullifier token, the proof bytes carry the root ahead of the Groth16 tuple
 		proofBytes, err := common.EncodeZetoOnchainTransferProofBytes(ctx, tx.DomainConfig.TokenName, proofRes.Proof, proofRes.PublicInputs, false)
 		if err != nil {
 			return nil, i18n.WrapError(ctx, err, msgs.MsgErrorMarshalPrepedParams)
 		}
 		params["proof"] = pldtypes.HexBytes(proofBytes).HexString0xPrefix()
+		if useNullifiers {
+			// the spent token is identified on-chain by its nullifier rather than its commitment
+			params["input"] = proofRes.PublicInputs["nullifier"]
+		}
 	} else {
 		params["proof"] = encodeProofFunc(proofRes.Proof)
+		if useNullifiers {
+			delete(params, "input")
+			params["nullifier"] = proofRes.PublicInputs["nullifier"]
+			params["root"] = proofRes.PublicInputs["root"]
+		}
 	}
-	transferFunction := getTransferABI(tx.DomainConfig.Variant)
-
-	if common.IsNullifiersToken(tx.DomainConfig.TokenName) {
-		delete(params, "input")
-		params["nullifier"] = strings.Split(proofRes.PublicInputs["nullifier"], ",")
-		params["root"] = proofRes.PublicInputs["root"]
-	}
+	transferFunction := getTransferABI(tx.DomainConfig.Variant, useNullifiers)
 	paramsJSON, err := json.Marshal(params)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalPrepedParams, err)
@@ -272,23 +284,17 @@ func (h *transferHandler) formatProvingRequest(ctx context.Context, input, outpu
 		return nil, err
 	}
 
-	/* TODO: Add support for nullifiers
-	if common.IsNullifiersCircuit(circuitId) {
-		proofs, extrasObj, err := generateMerkleProofs(ctx, h.callbacks, h.merkleTreeRootSchema, h.merkleTreeNodeSchema, tokenName, stateQueryContext, contractAddress, inputCoins)
+	var extras []byte
+	if circuit.UsesNullifiers {
+		smtProof, err := h.smtProofForInputs(ctx, tokenName, stateQueryContext, contractAddress, input)
 		if err != nil {
 			return nil, i18n.NewError(ctx, msgs.MsgErrorGenerateMTP, err)
 		}
-		for i := len(proofs); i < inputSize; i++ {
-			extrasObj.MerkleProofs = append(extrasObj.MerkleProofs, &smt.Empty_Proof)
-			extrasObj.Enabled = append(extrasObj.Enabled, false)
-		}
-		protoExtras, err := proto.Marshal(extrasObj)
+		extras, err = proto.Marshal(&corepb.ProvingRequestExtras_Nullifiers{SmtProof: smtProof})
 		if err != nil {
 			return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalExtraObj, err)
 		}
-		extras = protoExtras
 	}
-	*/
 
 	tokenSecrets, err := json.Marshal(corepb.TokenSecrets_NonFungible{TokenIds: tokenIDs, TokenUris: tokenURIs})
 	if err != nil {
@@ -307,14 +313,48 @@ func (h *transferHandler) formatProvingRequest(ctx context.Context, input, outpu
 			TokenType:         corepb.TokenType_nunFungible,
 			TokenSecrets:      tokenSecrets,
 		},
+		Extras: extras,
 	}
 
 	return proto.Marshal(payload)
 }
 
-func getTransferABI(variant types.ZetoVariant) *abi.Entry {
+// smtProofForInputs generates the Merkle proofs that the input tokens are in the token's UTXO tree, which the event
+// handler maintains for nullifier tokens.
+func (h *transferHandler) smtProofForInputs(ctx context.Context, tokenName, stateQueryContext string, contractAddress *pldtypes.EthAddress, tokens []*types.ZetoNFToken) (*corepb.MerkleProofObject, error) {
+	mt, err := common.NewMerkleTreeSpec(ctx, zetosmt.MerkleTreeName(tokenName, contractAddress), smt.StatesTree, h.callbacks, h.merkleTreeRootSchema.Id, h.merkleTreeNodeSchema.Id, stateQueryContext)
+	if err != nil {
+		return nil, err
+	}
+	indexes := make([]*big.Int, len(tokens))
+	for i, token := range tokens {
+		hash, err := token.Hash(ctx)
+		if err != nil {
+			return nil, i18n.NewError(ctx, msgs.MsgErrorHashInputState, err)
+		}
+		idx, err := node.NewNodeIndexFromBigInt(hash.Int(), signercommon.GetHasher())
+		if err != nil {
+			return nil, i18n.NewError(ctx, pldmsgs.MsgErrorNewNodeIndex, err)
+		}
+		leaf, err := node.NewLeafNode(node.NewIndexOnly(idx), nil)
+		if err != nil {
+			return nil, i18n.NewError(ctx, pldmsgs.MsgErrorNewLeafNode, err)
+		}
+		// fails when the token has not been indexed into the tree yet
+		if _, err := mt.Tree.GetNode(ctx, leaf.Ref()); err != nil {
+			return nil, i18n.NewError(ctx, pldmsgs.MsgErrorQueryLeafNode, leaf.Ref().Hex(), err)
+		}
+		indexes[i] = hash.Int()
+	}
+	return common.GenerateMerkleProofs(ctx, mt, indexes, len(tokens))
+}
+
+func getTransferABI(variant types.ZetoVariant, useNullifiers bool) *abi.Entry {
 	if types.UseZetoOnchainPackedProofCalldata(variant) {
 		return transferOnchainPackedABI
+	}
+	if useNullifiers {
+		return transferABINullifiers
 	}
 	return transferABI
 }

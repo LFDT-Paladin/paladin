@@ -34,3 +34,9 @@ func CalculateNullifier(value, salt *big.Int, privateKeyForZkp *big.Int) (*big.I
 func GetHasher() core.Hasher {
 	return utxo.NewPoseidonHasher()
 }
+
+// CalculateNonFungibleNullifier computes the nullifier of a non-fungible token, as checked by the
+// nf_anon_nullifier circuits: Poseidon(tokenId, tokenUriHash, salt, ownerPrivateKey).
+func CalculateNonFungibleNullifier(tokenID, tokenURIHash, salt *big.Int, privateKeyForZkp *big.Int) (*big.Int, error) {
+	return poseidon.Hash([]*big.Int{tokenID, tokenURIHash, salt, privateKeyForZkp})
+}

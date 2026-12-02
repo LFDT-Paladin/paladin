@@ -86,6 +86,9 @@
     "zeto_g16_nf_anon": {
         "filename": "test/e2e/abis/zeto/Groth16Verifier_NfAnon.json"
     },
+    "zeto_g16_nf_anon_nullifier_transfer": {
+        "filename": "test/e2e/abis/zeto/Groth16Verifier_NfAnonNullifierTransfer.json"
+    },
     "zeto_poseidon_unit2l": {
         "filename": "test/e2e/abis/zeto/Poseidon2.json"
     },
@@ -135,6 +138,15 @@
     "zeto_impl_nf_anon": {
         "filename": "test/e2e/abis/zeto/Zeto_NfAnon.json",
         "linkedContracts": {
+            "ZetoLockableLib": "zeto_lockable_lib"
+        }
+    },
+    "zeto_impl_nf_anon_nullifier": {
+        "filename": "test/e2e/abis/zeto/Zeto_NfAnonNullifier.json",
+        "linkedContracts": {
+            "PoseidonUnit2L": "zeto_poseidon_unit2l",
+            "PoseidonUnit3L": "zeto_poseidon_unit3l",
+            "SmtLib": "zeto_smt_lib",
             "ZetoLockableLib": "zeto_lockable_lib"
         }
     },

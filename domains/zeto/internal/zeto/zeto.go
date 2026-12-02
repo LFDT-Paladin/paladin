@@ -730,14 +730,10 @@ func (z *Zeto) Sign(ctx context.Context, req *prototk.SignRequest) (*prototk.Sig
 	ctx = log.WithComponent(ctx, "zeto")
 	switch req.PayloadType {
 	case zetosignerapi.PAYLOAD_DOMAIN_ZETO_NULLIFIER:
-		var coin *types.ZetoCoin
 		var hashInt *big.Int
 		keyPair, err := signercommon.NewBabyJubJubPrivateKey(req.PrivateKey)
 		if err == nil {
-			err = json.Unmarshal(req.Payload, &coin)
-		}
-		if err == nil {
-			hashInt, err = signercommon.CalculateNullifier(coin.Amount.Int(), coin.Salt.Int(), babyjub.SkToBigInt(keyPair))
+			hashInt, err = calculateStateNullifier(ctx, req.Payload, babyjub.SkToBigInt(keyPair))
 		}
 		var nullifier pldtypes.Bytes32
 		if err == nil {
@@ -760,6 +756,36 @@ func (z *Zeto) Sign(ctx context.Context, req *prototk.SignRequest) (*prototk.Sig
 	default:
 		return nil, i18n.NewError(ctx, msgs.MsgUnknownSignPayload, req.PayloadType)
 	}
+}
+
+// calculateStateNullifier computes the nullifier of a coin or non-fungible token state, matching the nullifier the
+// token's circuit checks. A non-fungible token is told apart by its tokenID.
+func calculateStateNullifier(ctx context.Context, stateJSON []byte, privateKeyForZkp *big.Int) (*big.Int, error) {
+	var probe struct {
+		TokenID *pldtypes.HexUint256 `json:"tokenID"`
+	}
+	if err := json.Unmarshal(stateJSON, &probe); err != nil {
+		return nil, err
+	}
+	if probe.TokenID == nil {
+		var coin types.ZetoCoin
+		if err := json.Unmarshal(stateJSON, &coin); err != nil {
+			return nil, err
+		}
+		return signercommon.CalculateNullifier(coin.Amount.Int(), coin.Salt.Int(), privateKeyForZkp)
+	}
+	var nft types.ZetoNFToken
+	if err := json.Unmarshal(stateJSON, &nft); err != nil {
+		return nil, err
+	}
+	if nft.Salt == nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorNonFungibleNullifierPayload)
+	}
+	uriHash, err := utxo.HashTokenUri(nft.URI)
+	if err != nil {
+		return nil, err
+	}
+	return signercommon.CalculateNonFungibleNullifier(nft.TokenID.Int(), uriHash, nft.Salt.Int(), privateKeyForZkp)
 }
 
 func (z *Zeto) validateCoinState(ctx context.Context, state *prototk.EndorsableState) (string, error) {

@@ -309,7 +309,11 @@ task copyZetoZKPFiles(type: Copy) {
         // nf_anon
         'nf_anon.zkey',
         'nf_anon-vkey.json',
-        'nf_anon_js/nf_anon.wasm'
+        'nf_anon_js/nf_anon.wasm',
+        // nf_anon_nullifier
+        'nf_anon_nullifier_transfer.zkey',
+        'nf_anon_nullifier_transfer-vkey.json',
+        'nf_anon_nullifier_transfer_js/nf_anon_nullifier_transfer.wasm'
     ]
 
     // Every Zeto variant is shipped, each under its own V<n>/ directory, because circuit names are NOT unique
