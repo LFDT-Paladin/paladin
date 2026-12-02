@@ -183,17 +183,17 @@ func TestHandleTransferEvent(t *testing.T) {
 		MerkleTreeSpec: *mtSpec,
 	}
 
-	// bad data for the transfer event - should be logged and move on
+	// bad json, and data that is not a Paladin envelope: nothing recorded (the merkle tree side of non-Paladin events is in TestNonPaladinEventsStillUpdateMerkleTree)
 	res := &prototk.HandleEventBatchResponse{}
-	err = z.handleTransferEvent(ctx, smtSpec, ev, "Zeto_AnonNullifier", res)
+	err = z.handleTransferEvent(ctx, smtSpec, ev, "testToken1", res)
 	assert.NoError(t, err)
 	ev.DataJson = "{\"data\":\"0x0001\",\"outputs\":[\"7980718117603030807695495350922077879582656644717071592146865497574198464253\"],\"submitter\":\"0x74e71b05854ee819cb9397be01c82570a178d019\"}"
 	res = &prototk.HandleEventBatchResponse{}
-	err = z.handleTransferEvent(ctx, smtSpec, ev, "Zeto_AnonNullifier", res)
+	err = z.handleTransferEvent(ctx, smtSpec, ev, "testToken1", res)
 	assert.NoError(t, err)
 	ev.DataJson = "{\"data\":\"0x0001ffff\",\"outputs\":[\"7980718117603030807695495350922077879582656644717071592146865497574198464253\"],\"submitter\":\"0x74e71b05854ee819cb9397be01c82570a178d019\"}"
 	res = &prototk.HandleEventBatchResponse{}
-	err = z.handleTransferEvent(ctx, smtSpec, ev, "Zeto_AnonNullifier", res)
+	err = z.handleTransferEvent(ctx, smtSpec, ev, "testToken1", res)
 	assert.NoError(t, err)
 
 	encodedData, err := common.EncodeTransactionData(ctx, &prototk.TransactionSpecification{
@@ -259,18 +259,18 @@ func TestHandleTransferWithEncryptionEvent(t *testing.T) {
 	smtSpec := &common.MerkleTreeSpec{
 		MerkleTreeSpec: *mtSpec,
 	}
-
+	// bad json, and data that is not a Paladin envelope: nothing recorded (the merkle tree side of non-Paladin events is in TestNonPaladinEventsStillUpdateMerkleTree)
 	// bad data for the transfer event - should be logged and move on
 	res := &prototk.HandleEventBatchResponse{}
-	err = z.handleTransferWithEncryptionEvent(ctx, smtSpec, ev, "Zeto_AnonNullifier", res)
+	err = z.handleTransferWithEncryptionEvent(ctx, smtSpec, ev, "testToken1", res)
 	assert.NoError(t, err)
 	ev.DataJson = "{\"data\":\"0x0001\",\"outputs\":[\"7980718117603030807695495350922077879582656644717071592146865497574198464253\"],\"submitter\":\"0x74e71b05854ee819cb9397be01c82570a178d019\"}"
 	res = &prototk.HandleEventBatchResponse{}
-	err = z.handleTransferWithEncryptionEvent(ctx, smtSpec, ev, "Zeto_AnonNullifier", res)
+	err = z.handleTransferWithEncryptionEvent(ctx, smtSpec, ev, "testToken1", res)
 	assert.NoError(t, err)
 	ev.DataJson = "{\"data\":\"0x0001ffff\",\"outputs\":[\"7980718117603030807695495350922077879582656644717071592146865497574198464253\"],\"submitter\":\"0x74e71b05854ee819cb9397be01c82570a178d019\"}"
 	res = &prototk.HandleEventBatchResponse{}
-	err = z.handleTransferWithEncryptionEvent(ctx, smtSpec, ev, "Zeto_AnonNullifier", res)
+	err = z.handleTransferWithEncryptionEvent(ctx, smtSpec, ev, "testToken1", res)
 	assert.NoError(t, err)
 
 	encodedData, err := common.EncodeTransactionData(ctx, &prototk.TransactionSpecification{
@@ -341,14 +341,14 @@ func TestHandleLockedEvent(t *testing.T) {
 		MerkleTreeSpec: *mtSpec2,
 	}
 
-	// bad data for the locked event - should be logged and move on
-	err = z.handleLockedEvent(ctx, smtSpec1, smtSpec2, ev, "Zeto_AnonNullifier", res)
+	// bad json, and data that is not a Paladin envelope: nothing recorded (the merkle tree side of non-Paladin events is in TestNonPaladinEventsStillUpdateMerkleTree)
+	err = z.handleLockedEvent(ctx, smtSpec1, smtSpec2, ev, "testToken1", res)
 	assert.NoError(t, err)
 	ev.DataJson = "{\"data\":\"0x0001\",\"outputs\":[\"7980718117603030807695495350922077879582656644717071592146865497574198464253\"],\"submitter\":\"0x74e71b05854ee819cb9397be01c82570a178d019\"}"
-	err = z.handleLockedEvent(ctx, smtSpec1, smtSpec2, ev, "Zeto_AnonNullifier", res)
+	err = z.handleLockedEvent(ctx, smtSpec1, smtSpec2, ev, "testToken1", res)
 	assert.NoError(t, err)
 	ev.DataJson = "{\"data\":\"0x0001ffff\",\"outputs\":[\"7980718117603030807695495350922077879582656644717071592146865497574198464253\"],\"submitter\":\"0x74e71b05854ee819cb9397be01c82570a178d019\"}"
-	err = z.handleLockedEvent(ctx, smtSpec1, smtSpec2, ev, "Zeto_AnonNullifier", res)
+	err = z.handleLockedEvent(ctx, smtSpec1, smtSpec2, ev, "testToken1", res)
 	assert.NoError(t, err)
 
 	encodedData, err := common.EncodeTransactionData(ctx, &prototk.TransactionSpecification{

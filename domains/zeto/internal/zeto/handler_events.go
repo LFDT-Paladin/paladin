@@ -49,20 +49,47 @@ func (z *Zeto) recordTransactionInfo(ev *prototk.OnChainEvent, txData *types.Zet
 	}
 }
 
+// eventTransactionData returns the Paladin transaction data envelope carried in an event's `data`, or nil when the
+// event was not emitted by a Paladin transaction: the pools are ordinary public contracts, so anyone can call them
+// directly (deposit in particular is open to any account) with whatever `data` they like.
+//
+// A nil return only means there is no Paladin transaction to complete and no states to confirm against one. The caller
+// must still apply the event's effect on the pool's merkle tree (see smtTransactionID): the contract has already
+// inserted the outputs into its own tree, and a local tree that misses any of them never reproduces an on-chain root
+// again, which fails every later nullifier proof for the pool on this node.
+func eventTransactionData(ctx context.Context, eventName string, ev *prototk.OnChainEvent, data pldtypes.HexBytes) *types.ZetoTransactionData_V0 {
+	txData, err := decodeTransactionData(ctx, data)
+	if err != nil {
+		log.L(ctx).Warnf("%s event at %s has invalid Paladin transaction data (%s): %s. Treating as a non-Paladin transaction", eventName, ev.Location, data, err)
+		return nil
+	}
+	if txData == nil {
+		log.L(ctx).Infof("%s event at %s has no Paladin transaction data. Treating as a non-Paladin transaction", eventName, ev.Location)
+	}
+	return txData
+}
+
+// smtTransactionID is the transaction ID that the merkle tree nodes added for an event are attributed to. Events from
+// non-Paladin transactions have none, so their nodes use the zero ID (as handleIdentityRegisteredEvent does).
+func smtTransactionID(txData *types.ZetoTransactionData_V0) pldtypes.Bytes32 {
+	if txData == nil {
+		return pldtypes.Bytes32{}
+	}
+	return txData.TransactionID
+}
+
 func (z *Zeto) handleMintEvent(ctx context.Context, smtTree *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse) error {
 	var mint MintEvent
 	if err := json.Unmarshal([]byte(ev.DataJson), &mint); err == nil {
-		txData, err := decodeTransactionData(ctx, mint.Data)
-		if err != nil || txData == nil {
-			log.L(ctx).Errorf("Failed to decode transaction data for mint event: %s. Skip to the next event", mint.Data)
-			return nil
-		}
-		z.recordTransactionInfo(ev, txData, res)
-		if err := appendEventStates(ctx, res, txData.TransactionID, nil, mint.Outputs); err != nil {
-			return err
+		txData := eventTransactionData(ctx, "UTXOMint", ev, mint.Data)
+		if txData != nil {
+			z.recordTransactionInfo(ev, txData, res)
+			if err := appendEventStates(ctx, res, txData.TransactionID, nil, mint.Outputs); err != nil {
+				return err
+			}
 		}
 		if common.IsNullifiersToken(tokenName) {
-			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, txData.TransactionID, mint.Outputs)
+			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, smtTransactionID(txData), mint.Outputs)
 			if err != nil {
 				return i18n.NewError(ctx, msgs.MsgErrorUpdateSMT, "UTXOMint", err)
 			}
@@ -76,17 +103,15 @@ func (z *Zeto) handleMintEvent(ctx context.Context, smtTree *common.MerkleTreeSp
 func (z *Zeto) handleTransferEvent(ctx context.Context, smtTree *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse) error {
 	var transfer TransferEvent
 	if err := json.Unmarshal([]byte(ev.DataJson), &transfer); err == nil {
-		txData, err := decodeTransactionData(ctx, transfer.Data)
-		if err != nil || txData == nil {
-			log.L(ctx).Errorf("Failed to decode transaction data for transfer event: %s. Skip to the next event", transfer.Data)
-			return nil
-		}
-		z.recordTransactionInfo(ev, txData, res)
-		if err := appendEventStates(ctx, res, txData.TransactionID, transfer.Inputs, transfer.Outputs); err != nil {
-			return err
+		txData := eventTransactionData(ctx, "UTXOTransfer", ev, transfer.Data)
+		if txData != nil {
+			z.recordTransactionInfo(ev, txData, res)
+			if err := appendEventStates(ctx, res, txData.TransactionID, transfer.Inputs, transfer.Outputs); err != nil {
+				return err
+			}
 		}
 		if common.IsNullifiersToken(tokenName) {
-			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, txData.TransactionID, transfer.Outputs)
+			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, smtTransactionID(txData), transfer.Outputs)
 			if err != nil {
 				return i18n.NewError(ctx, msgs.MsgErrorUpdateSMT, "UTXOTransfer", err)
 			}
@@ -100,17 +125,15 @@ func (z *Zeto) handleTransferEvent(ctx context.Context, smtTree *common.MerkleTr
 func (z *Zeto) handleTransferWithEncryptionEvent(ctx context.Context, smtTree *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse) error {
 	var transfer TransferWithEncryptedValuesEvent
 	if err := json.Unmarshal([]byte(ev.DataJson), &transfer); err == nil {
-		txData, err := decodeTransactionData(ctx, transfer.Data)
-		if err != nil || txData == nil {
-			log.L(ctx).Errorf("Failed to decode transaction data for transfer event: %s. Skip to the next event", transfer.Data)
-			return nil
-		}
-		z.recordTransactionInfo(ev, txData, res)
-		if err := appendEventStates(ctx, res, txData.TransactionID, transfer.Inputs, transfer.Outputs); err != nil {
-			return err
+		txData := eventTransactionData(ctx, "UTXOTransferWithEncryptedValues", ev, transfer.Data)
+		if txData != nil {
+			z.recordTransactionInfo(ev, txData, res)
+			if err := appendEventStates(ctx, res, txData.TransactionID, transfer.Inputs, transfer.Outputs); err != nil {
+				return err
+			}
 		}
 		if common.IsNullifiersToken(tokenName) {
-			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, txData.TransactionID, transfer.Outputs)
+			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, smtTransactionID(txData), transfer.Outputs)
 			if err != nil {
 				return i18n.NewError(ctx, msgs.MsgErrorUpdateSMT, "UTXOTransferWithEncryptedValues", err)
 			}
@@ -124,17 +147,16 @@ func (z *Zeto) handleTransferWithEncryptionEvent(ctx context.Context, smtTree *c
 func (z *Zeto) handleWithdrawEvent(ctx context.Context, smtTree *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse) error {
 	var withdraw WithdrawEvent
 	if err := json.Unmarshal([]byte(ev.DataJson), &withdraw); err == nil {
-		txData, err := decodeTransactionData(ctx, withdraw.Data)
-		if err != nil || txData == nil {
-			log.L(ctx).Errorf("Failed to decode transaction data for withdraw event: %s. Skip to the next event", withdraw.Data)
-			return nil
-		}
-		z.recordTransactionInfo(ev, txData, res)
-		if err := appendEventStates(ctx, res, txData.TransactionID, withdraw.Inputs, []pldtypes.HexUint256{withdraw.Output}); err != nil {
-			return err
+		txData := eventTransactionData(ctx, "UTXOWithdraw", ev, withdraw.Data)
+		outputs := []pldtypes.HexUint256{withdraw.Output}
+		if txData != nil {
+			z.recordTransactionInfo(ev, txData, res)
+			if err := appendEventStates(ctx, res, txData.TransactionID, withdraw.Inputs, outputs); err != nil {
+				return err
+			}
 		}
 		if common.IsNullifiersToken(tokenName) {
-			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, txData.TransactionID, []pldtypes.HexUint256{withdraw.Output})
+			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, smtTransactionID(txData), outputs)
 			if err != nil {
 				return i18n.NewError(ctx, msgs.MsgErrorUpdateSMT, "UTXOWithdraw", err)
 			}
@@ -149,21 +171,19 @@ func (z *Zeto) handleWithdrawEvent(ctx context.Context, smtTree *common.MerkleTr
 func (z *Zeto) handleLockedEvent(ctx context.Context, smtTree *common.MerkleTreeSpec, smtTreeForLocked *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse) error {
 	var lock LockedEvent
 	if err := json.Unmarshal([]byte(ev.DataJson), &lock); err == nil {
-		txData, err := decodeTransactionData(ctx, lock.Data)
-		if err != nil || txData == nil {
-			log.L(ctx).Errorf("Failed to decode transaction data for lock event: %s. Skip to the next event", lock.Data)
-			return nil
-		}
-		z.recordTransactionInfo(ev, txData, res)
-		if err := appendEventStates(ctx, res, txData.TransactionID, lock.Inputs, slices.Concat(lock.Outputs, lock.LockedOutputs)); err != nil {
-			return err
+		txData := eventTransactionData(ctx, "UTXOsLocked", ev, lock.Data)
+		if txData != nil {
+			z.recordTransactionInfo(ev, txData, res)
+			if err := appendEventStates(ctx, res, txData.TransactionID, lock.Inputs, slices.Concat(lock.Outputs, lock.LockedOutputs)); err != nil {
+				return err
+			}
 		}
 		if common.IsNullifiersToken(tokenName) {
-			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, txData.TransactionID, lock.Outputs)
+			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, smtTransactionID(txData), lock.Outputs)
 			if err != nil {
 				return i18n.NewError(ctx, msgs.MsgErrorUpdateSMT, "UTXOsLocked", err)
 			}
-			err = z.updateMerkleTree(ctx, smtTreeForLocked.Tree, smtTreeForLocked.Storage, txData.TransactionID, lock.LockedOutputs)
+			err = z.updateMerkleTree(ctx, smtTreeForLocked.Tree, smtTreeForLocked.Storage, smtTransactionID(txData), lock.LockedOutputs)
 			if err != nil {
 				return i18n.NewError(ctx, msgs.MsgErrorUpdateSMT, "UTXOsLocked", err)
 			}
@@ -179,20 +199,18 @@ func (z *Zeto) handleLockedEvent(ctx context.Context, smtTree *common.MerkleTree
 func (z *Zeto) handleZetoLockCreatedEvent(ctx context.Context, stateQueryContext string, smtTree *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse) error {
 	var lock ZetoLockCreatedEvent
 	if err := json.Unmarshal([]byte(ev.DataJson), &lock); err == nil {
-		txData, err := decodeTransactionData(ctx, lock.Data)
-		if err != nil || txData == nil {
-			log.L(ctx).Errorf("Failed to decode transaction data for lock event: %s. Skip to the next event", lock.Data)
-			return nil
+		txData := eventTransactionData(ctx, "ZetoLockCreated", ev, lock.Data)
+		if txData != nil {
+			z.recordTransactionInfo(ev, txData, res)
+			if err := appendEventStates(ctx, res, txData.TransactionID, lock.Inputs, slices.Concat(lock.Outputs, lock.LockedOutputs)); err != nil {
+				return err
+			}
+			res.ConfirmedStates = append(res.ConfirmedStates, parseStateUpdatesFromBytes32(txData.TransactionID, []pldtypes.Bytes32{lock.LockId})...)
 		}
-		z.recordTransactionInfo(ev, txData, res)
-		if err := appendEventStates(ctx, res, txData.TransactionID, lock.Inputs, slices.Concat(lock.Outputs, lock.LockedOutputs)); err != nil {
-			return err
-		}
-		res.ConfirmedStates = append(res.ConfirmedStates, parseStateUpdatesFromBytes32(txData.TransactionID, []pldtypes.Bytes32{lock.LockId})...)
 		if common.IsNullifiersToken(tokenName) {
 			// the locked outputs are not added to the nullifier SMT, because they are not spent with nullifiers
 			// but spent directly with their commitment IDs
-			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, txData.TransactionID, lock.Outputs)
+			err := z.updateMerkleTree(ctx, smtTree.Tree, smtTree.Storage, smtTransactionID(txData), lock.Outputs)
 			if err != nil {
 				return i18n.NewError(ctx, msgs.MsgErrorUpdateSMT, "ZetoLockCreated", err)
 			}
@@ -223,31 +241,26 @@ func spendLockInfoState(lockID, txID pldtypes.Bytes32, res *prototk.HandleEventB
 func (z *Zeto) handleZetoLockSpentLikeEvent(ctx context.Context, smtTree *common.MerkleTreeSpec, ev *prototk.OnChainEvent, tokenName string, res *prototk.HandleEventBatchResponse, eventName string) error {
 	var payload ZetoLockSpentLikeEvent
 	if err := json.Unmarshal([]byte(ev.DataJson), &payload); err == nil {
-		txData, decodeErr := decodeTransactionData(ctx, payload.Data)
-		if decodeErr != nil {
-			log.L(ctx).Errorf("Failed to decode transaction data for %s event: %s", eventName, decodeErr)
-		}
+		txData := eventTransactionData(ctx, eventName, ev, payload.Data)
+		// Without the Paladin envelope, the spend is still attributed to the txId in the event, so that prepared
+		// states reconcile. With neither there is no transaction to attribute states to, but the unlocked outputs
+		// are in the contract's merkle tree all the same, so they are still added below.
 		txID := payload.TxId
 		if txData != nil {
 			txID = txData.TransactionID
-		} else if txID.IsZero() {
-			log.L(ctx).Errorf("Failed to decode transaction data for %s event and event txId is zero: data=%s. Skip to the next event", eventName, payload.Data)
-			return nil
-		}
-		if txData != nil {
 			z.recordTransactionInfo(ev, txData, res)
-		} else {
-			// Outer `data` may be empty or not yet V0-encoded on some public legs; still finalize the spend
-			// so prepared states reconcile and nullifier SMT ingests unlocked outputs (v0.5 spendLock unlock).
+		} else if !txID.IsZero() {
 			res.TransactionsComplete = append(res.TransactionsComplete, &prototk.CompletedTransaction{
 				TransactionId: txID.String(),
 				Location:      ev.Location,
 			})
 		}
-		if err := appendEventStates(ctx, res, txID, payload.LockedInputs, slices.Concat(payload.Outputs, payload.LockedOutputs)); err != nil {
-			return err
+		if !txID.IsZero() {
+			if err := appendEventStates(ctx, res, txID, payload.LockedInputs, slices.Concat(payload.Outputs, payload.LockedOutputs)); err != nil {
+				return err
+			}
+			spendLockInfoState(payload.LockId, txID, res)
 		}
-		spendLockInfoState(payload.LockId, txID, res)
 		if common.IsNullifiersToken(tokenName) {
 			// the locked outputs are not added to the nullifier SMT, because they are not spent with nullifiers
 			// but spent directly with their commitment IDs
