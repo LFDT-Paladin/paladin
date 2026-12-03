@@ -163,6 +163,44 @@ type DomainInstanceConfig struct {
 	Variant ZetoVariant `json:"variant"`
 }
 
+// Validate checks the parts of a pool's on-chain config that the domain acts on without further checks. The config is
+// written by whoever deployed the pool, so none of it is trusted:
+//   - the token name selects the behaviour of the handlers,
+//   - the circuit names are joined into the paths of the proving artifacts the prover reads from disk.
+//
+// A circuit with an empty name is one the token does not have (a pool with no deposit circuit, for example), and is
+// reported by Circuit when a transaction needs it. Every token has a transfer circuit.
+func (c *DomainInstanceConfig) Validate(ctx context.Context) error {
+	if c.TokenName == "" {
+		return i18n.NewError(ctx, msgs.MsgZetoInstanceConfigNoTokenName)
+	}
+	if c.Circuits == nil {
+		return i18n.NewError(ctx, msgs.MsgZetoInstanceConfigNoCircuits)
+	}
+	for _, circuit := range *c.Circuits {
+		if circuit != nil && circuit.Name != "" && !zetosignerapi.IsValidCircuitName(circuit.Name) {
+			return i18n.NewError(ctx, msgs.MsgZetoInvalidCircuitName, circuit.Name)
+		}
+	}
+	_, err := c.Circuit(ctx, METHOD_TRANSFER)
+	return err
+}
+
+// Circuit returns the pool's circuit for a method ("transfer", "deposit", ...), or an error if the pool has none.
+func (c *DomainInstanceConfig) Circuit(ctx context.Context, method string) (*zetosignerapi.Circuit, error) {
+	if c.Circuits == nil {
+		return nil, i18n.NewError(ctx, msgs.MsgZetoInstanceConfigNoCircuits)
+	}
+	circuit := (*c.Circuits)[method]
+	if circuit == nil || circuit.Name == "" {
+		return nil, i18n.NewError(ctx, msgs.MsgZetoCircuitNotConfigured, c.TokenName, method)
+	}
+	if !zetosignerapi.IsValidCircuitName(circuit.Name) {
+		return nil, i18n.NewError(ctx, msgs.MsgZetoInvalidCircuitName, circuit.Name)
+	}
+	return circuit, nil
+}
+
 // zetoDomainCircuitsComponents is the circuits tuple of DomainInstanceConfigABI.
 var zetoDomainCircuitsComponents = []*abi.Parameter{
 	{Type: "tuple", Name: "deposit", Components: []*abi.Parameter{{Type: "string", Name: "name"}, {Type: "string", Name: "type"}, {Type: "bool", Name: "usesEncryption"}, {Type: "bool", Name: "usesNullifiers"}, {Type: "bool", Name: "usesKyc"}}},

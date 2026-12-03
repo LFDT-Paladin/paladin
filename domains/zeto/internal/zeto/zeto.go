@@ -370,10 +370,14 @@ func (z *Zeto) InitContract(ctx context.Context, req *prototk.InitContractReques
 		err = types.ValidateZetoVariant(ctx, domainConfig.Variant)
 	}
 	if err == nil {
+		err = domainConfig.Validate(ctx)
+	}
+	if err == nil {
 		zetoContractConfigJSON, err = json.Marshal(domainConfig)
 	}
 	if err != nil {
 		// This on-chain contract has invalid configuration - not an error in our process
+		log.L(ctx).Warnf("Zeto pool %s has invalid configuration: %s", req.ContractAddress, err)
 		return &prototk.InitContractResponse{Valid: false}, nil
 	}
 
@@ -916,11 +920,6 @@ func (z *Zeto) CheckStateCompletion(ctx context.Context, req *prototk.CheckState
 		// TODO: Implement manifests similar to noto, to allow receipts to be delivered to listeners reliably with partial state avaialability.
 		NextMissingStateId: req.UnavailableStates.FirstUnavailableId,
 	}, nil
-}
-
-func (z *Zeto) IsBaseLedgerRevertRetryable(_ context.Context, _ *prototk.IsBaseLedgerRevertRetryableRequest) (*prototk.IsBaseLedgerRevertRetryableResponse, error) {
-	// TODO: this is just defaulting to the sequencer retry threshold and could be customized by the domain
-	return &prototk.IsBaseLedgerRevertRetryableResponse{Retryable: true}, nil
 }
 
 func (z *Zeto) InvokeRPC(ctx context.Context, _ *prototk.InvokeRPCRequest) (*prototk.InvokeRPCResponse, error) {

@@ -348,7 +348,10 @@ func (h *createLockHandler) Assemble(ctx context.Context, tx *types.ParsedTransa
 
 	proofOutputCoins := lockTransitionOutputCoinsForProof(tx.DomainConfig.Variant, remainderOutputCoins, lockedOutputCoins)
 	// createLock spends unlocked inputs, using the proof circuit for the transfer method
-	circuit := (*tx.DomainConfig.Circuits)[types.METHOD_TRANSFER]
+	circuit, err := tx.DomainConfig.Circuit(ctx, types.METHOD_TRANSFER)
+	if err != nil {
+		return nil, err
+	}
 	payloadBytes, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
 		merkleTreeContext: newMerkleTreeContext(h.callbacks, h.stateSchemas, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress),
 		hasher:            signercommon.GetHasher(),

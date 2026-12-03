@@ -16,6 +16,8 @@
 package zetosignerapi
 
 import (
+	"regexp"
+
 	"github.com/LFDT-Paladin/paladin/config/pkg/pldconf"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/proto"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/signerapi"
@@ -66,6 +68,16 @@ func (c *Circuit) ToProto() *proto.Circuit {
 		UsesKyc:        c.UsesKyc,
 		Variant:        c.Variant,
 	}
+}
+
+// circuitNamePattern is the only shape a circuit name can take. The name comes from a pool's on-chain config, which
+// anyone can deploy, and is joined into the paths of the proving artifacts read from disk, so it must not be able to
+// carry a path separator or a relative path element.
+var circuitNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// IsValidCircuitName reports whether name is safe to use as a proving-artifact file name.
+func IsValidCircuitName(name string) bool {
+	return circuitNamePattern.MatchString(name)
 }
 
 type Circuits map[string]*Circuit

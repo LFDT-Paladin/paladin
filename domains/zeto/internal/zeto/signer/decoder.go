@@ -36,6 +36,10 @@ func decodeProvingRequest(ctx context.Context, payload []byte) (*pb.ProvingReque
 		return nil, nil, i18n.NewError(ctx, msgs.MsgErrorProvingReqCommonNil)
 	}
 
+	if inputs.Circuit == nil {
+		return nil, nil, i18n.NewError(ctx, msgs.MsgErrorProvingReqCircuitNil)
+	}
+
 	if inputs.Circuit.UsesEncryption {
 		encExtras := pb.ProvingRequestExtras_Encryption{
 			EncryptionNonce: "",

@@ -45,6 +45,11 @@ func loadCircuit(ctx context.Context, variantDir string, circuitName string, con
 		return nil, []byte{}, i18n.NewError(ctx, msgs.MsgInvalidConfigProvingKeysRoot)
 	}
 
+	// the name becomes part of the artifact paths below, and originates from the pool's on-chain config
+	if !zetosignerapi.IsValidCircuitName(circuitName) {
+		return nil, []byte{}, i18n.NewError(ctx, msgs.MsgZetoInvalidCircuitName, circuitName)
+	}
+
 	// load the wasm file for the circuit
 	wasmBytes, err := os.ReadFile(path.Join(config.CircuitsDir, variantDir, fmt.Sprintf("%s_js", circuitName), fmt.Sprintf("%s.wasm", circuitName)))
 	if err != nil {

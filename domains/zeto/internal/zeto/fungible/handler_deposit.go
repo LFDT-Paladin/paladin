@@ -118,7 +118,10 @@ func (h *depositHandler) Assemble(ctx context.Context, tx *types.ParsedTransacti
 		return nil, i18n.NewError(ctx, msgs.MsgErrorPrepTxOutputs, err)
 	}
 
-	circuit := (*tx.DomainConfig.Circuits)[types.METHOD_DEPOSIT]
+	circuit, err := tx.DomainConfig.Circuit(ctx, types.METHOD_DEPOSIT)
+	if err != nil {
+		return nil, err
+	}
 	extras, err := h.kycExtras(ctx, tx, req, circuit, outputCoins)
 	if err != nil {
 		return nil, err
