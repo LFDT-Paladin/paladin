@@ -23,7 +23,7 @@ func (f *FungibleWitnessInputs) Build(ctx context.Context, commonInputs *pb.Prov
 
 	var tokenData pb.TokenSecrets_Fungible
 	if err := json.Unmarshal(commonInputs.TokenSecrets, &tokenData); err != nil {
-		return i18n.NewError(ctx, msgs.MsgErrorUnmarshalTokenSecretsNonFungible, err)
+		return i18n.NewError(ctx, msgs.MsgErrorUnmarshalTokenSecretsFungible, err)
 	}
 
 	// construct the output UTXOs based on the values and owner public keys
@@ -49,9 +49,12 @@ func (f *FungibleWitnessInputs) Build(ctx context.Context, commonInputs *pb.Prov
 				return i18n.NewError(ctx, msgs.MsgErrorLoadOwnerPubKey, err)
 			}
 			outputOwnerPublicKeys[i] = []*big.Int{ownerPubKey.X, ownerPubKey.Y}
-			value := tokenData.OutputValues[i]
-			outputValues[i] = new(big.Int).SetUint64(value)
-			u := utxo.NewFungible(new(big.Int).SetUint64(value), ownerPubKey, salt, common.GetHasher())
+			value, err := parseTokenValue(ctx, tokenData.OutputValues[i])
+			if err != nil {
+				return err
+			}
+			outputValues[i] = value
+			u := utxo.NewFungible(value, ownerPubKey, salt, common.GetHasher())
 			hash, err := u.GetHash()
 			if err != nil {
 				return err
@@ -70,7 +73,11 @@ func (f *FungibleWitnessInputs) Build(ctx context.Context, commonInputs *pb.Prov
 			return i18n.NewError(ctx, msgs.MsgErrorParseInputCommitment)
 		}
 		inputCommitments[i] = commitment
-		inputValues[i] = new(big.Int).SetUint64(tokenData.InputValues[i])
+		value, err := parseTokenValue(ctx, tokenData.InputValues[i])
+		if err != nil {
+			return err
+		}
+		inputValues[i] = value
 
 		// slat
 		salt, ok := new(big.Int).SetString(commonInputs.InputSalts[i], 16)
@@ -115,4 +122,14 @@ func (inputs *FungibleWitnessInputs) Assemble(ctx context.Context, keyEntry *cor
 	m["inputValues"] = inputs.inputValues
 	m["outputValues"] = inputs.outputValues
 	return m, nil
+}
+
+// parseTokenValue parses a coin value from TokenSecrets_Fungible: a non-negative base-10 integer. Values are carried
+// as strings so that they are not limited to 64 bits; the range the circuit accepts is enforced by the circuit.
+func parseTokenValue(ctx context.Context, s string) (*big.Int, error) {
+	value, ok := new(big.Int).SetString(s, 10)
+	if !ok || value.Sign() < 0 {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorParseTokenValue, s)
+	}
+	return value, nil
 }

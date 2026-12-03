@@ -20,6 +20,7 @@ resources:
   - core_v1alpha1_transactioninvoke_zeto_register_anon_nullifier.yaml
   - core_v1alpha1_transactioninvoke_zeto_register_anon_nullifier_kyc.yaml
   - core_v1alpha1_transactioninvoke_zeto_register_nf_anon.yaml
+  - core_v1alpha1_transactioninvoke_zeto_register_nf_anon_nullifier.yaml
   # Smart contracts - note these CRs are generate dynamically by the build
   - core_v1alpha1_smartcontractdeployment_registry.yaml
   - core_v1alpha1_smartcontractdeployment_noto.yaml
@@ -30,6 +31,7 @@ resources:
   - core_v1alpha1_smartcontractdeployment_zeto_factory.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_factory_proxy.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_deposit.yaml
+  - core_v1alpha1_smartcontractdeployment_zeto_g16_deposit_kyc.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_withdraw.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_withdraw_batch.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_withdraw_nullifier.yaml
@@ -45,12 +47,15 @@ resources:
   - core_v1alpha1_smartcontractdeployment_zeto_g16_anon_nullifier_kyc_transfer_locked.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_anon_nullifier_kyc_transfer_locked_batch.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_g16_nf_anon.yaml
+  - core_v1alpha1_smartcontractdeployment_zeto_g16_nf_anon_nullifier_transfer.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_impl_anon.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_impl_anon_enc.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_impl_anon_nullifier.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_impl_anon_nullifier_kyc.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_impl_nf_anon.yaml
+  - core_v1alpha1_smartcontractdeployment_zeto_impl_nf_anon_nullifier.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_poseidon_unit2l.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_poseidon_unit3l.yaml
   - core_v1alpha1_smartcontractdeployment_zeto_smt_lib.yaml
+  - core_v1alpha1_smartcontractdeployment_zeto_lockable_lib.yaml
 #+kubebuilder:scaffold:manifestskustomizesamples

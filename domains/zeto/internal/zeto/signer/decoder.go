@@ -36,6 +36,10 @@ func decodeProvingRequest(ctx context.Context, payload []byte) (*pb.ProvingReque
 		return nil, nil, i18n.NewError(ctx, msgs.MsgErrorProvingReqCommonNil)
 	}
 
+	if inputs.Circuit == nil {
+		return nil, nil, i18n.NewError(ctx, msgs.MsgErrorProvingReqCircuitNil)
+	}
+
 	if inputs.Circuit.UsesEncryption {
 		encExtras := pb.ProvingRequestExtras_Encryption{
 			EncryptionNonce: "",
@@ -62,6 +66,15 @@ func decodeProvingRequest(ctx context.Context, payload []byte) (*pb.ProvingReque
 			return nil, nil, i18n.NewError(ctx, msgs.MsgErrorUnmarshalProvingReqExtras, inputs.Circuit.Name, err)
 		}
 		return &inputs, &nullifierExtras, nil
+	} else if inputs.Circuit.UsesKyc {
+		// KYC proofs only, without nullifiers: the KYC tokens' transferLocked (spendLock / cancelLock) and deposit_kyc
+		// circuits.
+		var kycExtras pb.ProvingRequestExtras_NullifiersKyc
+		err := proto.Unmarshal(inputs.Extras, &kycExtras)
+		if err != nil {
+			return nil, nil, i18n.NewError(ctx, msgs.MsgErrorUnmarshalProvingReqExtras, inputs.Circuit.Name, err)
+		}
+		return &inputs, &kycExtras, nil
 	}
 	return &inputs, nil, nil
 }

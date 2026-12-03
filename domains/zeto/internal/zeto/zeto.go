@@ -29,12 +29,13 @@ import (
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/common"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/fungible"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/nonfungible"
+	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/signer"
 	signercommon "github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/signer/common"
 	zetosmt "github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/smt"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/types"
-	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner/zetosignerapi"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
+	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/solutils"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/algorithms"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/plugintk"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
@@ -50,28 +51,83 @@ import (
 
 var _ plugintk.DomainAPI = &Zeto{}
 
+// A single Paladin factory wrapper ABI serves every factory. solidity/contracts/domains/zeto/ZetoFactory_V1.sol is
+// built against zeto-contracts 0.5.1, whose factory is selector- and behaviour-identical to 0.2.2's, so the same ABI
+// encodes valid calls against factories deployed from either release, including non-upgradeable ZetoFactory_V0
+// deployments.
+//
+//go:embed factoryabis/ZetoFactory_V1.json
+var zetoFactoryArtifact []byte
+
+var zetoFactoryBuild = solutils.MustLoadBuild(zetoFactoryArtifact)
+
+// zetoEvent is the kind of a Zeto event the domain handles, whichever variant's ABI declares it.
+type zetoEvent int
+
+const (
+	zetoEventUnknown zetoEvent = iota
+	zetoEventMint
+	zetoEventTransfer
+	zetoEventTransferWithEnc
+	zetoEventWithdraw
+	zetoEventLocked // V0 lock
+	zetoEventLockCreated
+	zetoEventLockSpent
+	zetoEventLockCancelled
+	zetoEventIdentityRegistered
+)
+
+// zetoEventsByName maps the event names the domain handles to their kind.
+var zetoEventsByName = map[string]zetoEvent{
+	"UTXOMint":                        zetoEventMint,
+	"UTXOTransfer":                    zetoEventTransfer,
+	"UTXOTransferWithEncryptedValues": zetoEventTransferWithEnc,
+	"UTXOWithdraw":                    zetoEventWithdraw,
+	"UTXOsLocked":                     zetoEventLocked,
+	"ZetoLockCreated":                 zetoEventLockCreated,
+	"ZetoLockSpent":                   zetoEventLockSpent,
+	"ZetoLockCancelled":               zetoEventLockCancelled,
+	"IdentityRegistered":              zetoEventIdentityRegistered,
+}
+
+// zetoEventsBySignature maps the signature of every event the domain handles, from the ABIs of every supported variant,
+// to its kind. An event declared by several variants has, so far, the same signature in each, and an event declared by
+// one variant only is absent from the others' ABIs.
+//
+// A future variant may change an event's parameters, and so its signature. Kinds are keyed by event name, so the new
+// signature would map to the same kind, and so to the same handler, which decodes the event into a fixed struct: a
+// payload of a different shape could then be decoded wrongly without an error. TestZetoEventsBySignature therefore
+// fails when any handled event has more than one signature across the supported variants, so that whoever adds the
+// variant decides between keeping the handler (if it decodes both shapes correctly) and adding a kind and handler for
+// the new shape.
+var zetoEventsBySignature = buildZetoEventsBySignature(types.SupportedZetoVariants)
+
+func buildZetoEventsBySignature(variants []types.ZetoVariant) map[string]zetoEvent {
+	bySignature := map[string]zetoEvent{}
+	for _, variant := range variants {
+		for _, entry := range zetoEventABISet(variant) {
+			if kind, ok := zetoEventsByName[entry.Name]; ok && entry.Type == abi.Event {
+				bySignature[entry.SolString()] = kind
+			}
+		}
+	}
+	return bySignature
+}
+
 type Zeto struct {
 	Callbacks plugintk.DomainCallbacks
 
 	name                 string
-	config               *types.DomainFactoryConfig
+	variants             *types.DomainVariants
 	chainID              int64
 	coinSchema           *prototk.StateSchema
 	nftSchema            *prototk.StateSchema
 	merkleTreeRootSchema *prototk.StateSchema
 	merkleTreeNodeSchema *prototk.StateSchema
 	dataSchema           *prototk.StateSchema
+	lockInfoSchema       *prototk.StateSchema
 	snarkProver          signerapi.InMemorySigner
 	hasher               core.Hasher
-	events               struct {
-		mint               string
-		burn               string
-		transfer           string
-		transferWithEnc    string
-		withdraw           string
-		lock               string
-		identityRegistered string
-	}
 }
 
 type MintEvent struct {
@@ -114,18 +170,28 @@ type IdentityRegisteredEvent struct {
 	Data      pldtypes.HexBytes     `json:"data"`
 }
 
-var factoryDeployABI = &abi.Entry{
-	Type: abi.Function,
-	Name: "deploy",
-	Inputs: abi.ParameterArray{
-		{Name: "transactionId", Type: "bytes32"},
-		{Name: "tokenName", Type: "string"},
-		{Name: "name", Type: "string"},
-		{Name: "symbol", Type: "string"},
-		{Name: "initialOwner", Type: "address"},
-		{Name: "data", Type: "bytes"},
-		{Name: "isNonFungible", Type: "bool"},
-	},
+// ZetoLockCreatedEvent matches ILockableCapability v0.5 ZetoLockCreated. ConfirmedStates include coin commitments and the lock-info row (state id = chain lockId); locked coin outputs are not written to the nullifier SMT (unlike legacy UTXOsLocked).
+type ZetoLockCreatedEvent struct {
+	TxId          pldtypes.Bytes32      `json:"txId"`
+	LockId        pldtypes.Bytes32      `json:"lockId"`
+	Owner         pldtypes.EthAddress   `json:"owner"`
+	Inputs        []pldtypes.HexUint256 `json:"inputs"`
+	Outputs       []pldtypes.HexUint256 `json:"outputs"`
+	LockedOutputs []pldtypes.HexUint256 `json:"lockedOutputs"`
+	Proof         pldtypes.HexBytes     `json:"proof"`
+	Data          pldtypes.HexBytes     `json:"data"`
+}
+
+// ZetoLockSpentLikeEvent matches ZetoLockSpent and ZetoLockCancelled (same non-indexed payload shape).
+type ZetoLockSpentLikeEvent struct {
+	TxId          pldtypes.Bytes32      `json:"txId"`
+	LockId        pldtypes.Bytes32      `json:"lockId"`
+	Spender       pldtypes.EthAddress   `json:"spender"`
+	LockedInputs  []pldtypes.HexUint256 `json:"lockedInputs"`
+	LockedOutputs []pldtypes.HexUint256 `json:"lockedOutputs"`
+	Outputs       []pldtypes.HexUint256 `json:"outputs"`
+	Proof         pldtypes.HexBytes     `json:"proof"`
+	Data          pldtypes.HexBytes     `json:"data"`
 }
 
 func New(callbacks plugintk.DomainCallbacks) *Zeto {
@@ -162,12 +228,13 @@ func (z *Zeto) ConfigureDomain(ctx context.Context, req *prototk.ConfigureDomain
 		return nil, i18n.NewError(ctx, msgs.MsgErrorParseDomainConfig, err)
 	}
 
-	for _, contract := range config.DomainContracts.Implementations {
-		contract.Circuits.Init()
+	variants, err := config.ResolveVariants(ctx)
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorParseDomainConfig, err)
 	}
 
 	z.name = req.Name
-	z.config = &config
+	z.variants = variants
 	z.chainID = req.ChainId
 
 	schemas, err := types.GetStateSchemas()
@@ -181,12 +248,10 @@ func (z *Zeto) ConfigureDomain(ctx context.Context, req *prototk.ConfigureDomain
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalZetoEventAbis, err)
 	}
 
-	z.registerEventSignatures(events)
-
 	var signingAlgos map[string]int32
 	if config.SnarkProver.CircuitsDir != "" {
 		// Only build the prover and enable the algorithms for signing if circuits configured
-		z.snarkProver, err = zetosigner.NewSnarkProver(&config.SnarkProver)
+		z.snarkProver, err = signer.NewSnarkProver(&config.SnarkProver, variants.ArtifactsPerVariant)
 		if err != nil {
 			return nil, err
 		}
@@ -211,6 +276,10 @@ func (z *Zeto) InitDomain(ctx context.Context, req *prototk.InitDomainRequest) (
 	z.merkleTreeRootSchema = req.AbiStateSchemas[2]
 	z.merkleTreeNodeSchema = req.AbiStateSchemas[3]
 	z.dataSchema = req.AbiStateSchemas[4]
+	z.lockInfoSchema = nil
+	if len(req.AbiStateSchemas) > 5 {
+		z.lockInfoSchema = req.AbiStateSchemas[5]
+	}
 
 	return &prototk.InitDomainResponse{}, nil
 }
@@ -236,27 +305,39 @@ func (z *Zeto) PrepareDeploy(ctx context.Context, req *prototk.PrepareDeployRequ
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorValidatePrepDeployParams, err)
 	}
-	circuits, err := z.config.GetCircuits(ctx, initParams.TokenName)
+	factoryABI := zetoFactoryBuild.ABI
+	deployFn, err := pickZetoFactoryDeploy7Arg(factoryABI)
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorValidatePrepDeployParams, err.Error())
+	}
+
+	variant := initParams.Variant
+	if variant == nil {
+		variant = z.variants.DefaultVariant
+	}
+	if variant == nil {
+		return nil, i18n.NewError(ctx, msgs.MsgZetoVariantRequired)
+	}
+	implementation, err := z.variants.GetImplementation(ctx, *variant, initParams.TokenName)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFindCircuitId, err)
 	}
-	config := &types.DomainInstanceConfig{
-		Circuits:  circuits,
+
+	// The variant is recorded on chain because every node uses it to choose the pool's handlers, event ABIs and proving
+	// artifacts.
+	encoded, err := types.EncodeDomainInstanceConfig(ctx, &types.DomainInstanceConfig{
 		TokenName: initParams.TokenName,
-	}
-	configJSON, err := json.Marshal(config)
-	if err != nil {
-		return nil, err
-	}
-	encoded, err := types.DomainInstanceConfigABI.EncodeABIDataJSONCtx(ctx, configJSON)
+		Circuits:  implementation.Circuits,
+		Variant:   *variant,
+	})
 	if err != nil {
 		return nil, err
 	}
 
 	deployParams := &types.DeployParams{
 		TransactionID: req.Transaction.TransactionId,
-		Data:          pldtypes.HexBytes(encoded),
-		TokenName:     initParams.TokenName,
+		Data:          encoded,
+		TokenName:     implementation.RegisteredName,
 		Name:          initParams.TokenName,
 		Symbol:        initParams.TokenName,
 		InitialOwner:  req.ResolvedVerifiers[0].Verifier, // TODO: allow the initial owner to be specified by the deploy request
@@ -266,7 +347,7 @@ func (z *Zeto) PrepareDeploy(ctx context.Context, req *prototk.PrepareDeployRequ
 	if err != nil {
 		return nil, err
 	}
-	functionJSON, err := json.Marshal(factoryDeployABI)
+	functionJSON, err := json.Marshal(deployFn)
 	if err != nil {
 		return nil, err
 	}
@@ -286,10 +367,17 @@ func (z *Zeto) InitContract(ctx context.Context, req *prototk.InitContractReques
 	var zetoContractConfigJSON []byte
 	domainConfig, err := z.decodeDomainConfig(ctx, req.ContractConfig)
 	if err == nil {
+		err = types.ValidateZetoVariant(ctx, domainConfig.Variant)
+	}
+	if err == nil {
+		err = domainConfig.Validate(ctx)
+	}
+	if err == nil {
 		zetoContractConfigJSON, err = json.Marshal(domainConfig)
 	}
 	if err != nil {
 		// This on-chain contract has invalid configuration - not an error in our process
+		log.L(ctx).Warnf("Zeto pool %s has invalid configuration: %s", req.ContractAddress, err)
 		return &prototk.InitContractResponse{Valid: false}, nil
 	}
 
@@ -335,7 +423,8 @@ func (z *Zeto) PrepareTransaction(ctx context.Context, req *prototk.PrepareTrans
 	return handler.Prepare(ctx, tx, req)
 }
 
-func (z *Zeto) GetHandler(method, tokenName string) types.DomainHandler {
+func (z *Zeto) GetHandler(method, tokenName string, variant types.ZetoVariant) types.DomainHandler {
+	isV0 := variant == types.ZetoVariant_V0
 	if common.IsNonFungibleToken(tokenName) {
 		switch method {
 		case types.METHOD_MINT:
@@ -352,11 +441,33 @@ func (z *Zeto) GetHandler(method, tokenName string) types.DomainHandler {
 	case types.METHOD_TRANSFER:
 		return fungible.NewTransferHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema, z.dataSchema)
 	case types.METHOD_TRANSFER_LOCKED:
+		// V0 locking flow (lock + transferLocked): nullifier tokens are not supported, use V1 for locking with nullifiers
+		if !isV0 {
+			return nil
+		}
 		return fungible.NewTransferLockedHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema, z.dataSchema)
 	case types.METHOD_LOCK:
+		if !isV0 {
+			return nil
+		}
 		return fungible.NewLockHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema)
+	case types.METHOD_CREATE_TRANSFER_LOCK:
+		if isV0 {
+			return nil
+		}
+		return fungible.NewCreateLockHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema, z.dataSchema, z.lockInfoSchema)
+	case types.METHOD_SPEND_LOCK:
+		if isV0 {
+			return nil
+		}
+		return fungible.NewSpendLockHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema, z.dataSchema, z.lockInfoSchema)
+	case types.METHOD_CANCEL_LOCK:
+		if isV0 {
+			return nil
+		}
+		return fungible.NewCancelLockHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema, z.dataSchema, z.lockInfoSchema)
 	case types.METHOD_DEPOSIT:
-		return fungible.NewDepositHandler(z.name, z.coinSchema)
+		return fungible.NewDepositHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema)
 	case types.METHOD_WITHDRAW:
 		return fungible.NewWithdrawHandler(z.name, z.Callbacks, z.coinSchema, z.merkleTreeRootSchema, z.merkleTreeNodeSchema)
 	default:
@@ -374,17 +485,7 @@ func (z *Zeto) GetCallHandler(method, tokenName string) types.DomainCallHandler 
 }
 
 func (z *Zeto) decodeDomainConfig(ctx context.Context, domainConfig []byte) (*types.DomainInstanceConfig, error) {
-	configValues, err := types.DomainInstanceConfigABI.DecodeABIDataCtx(ctx, domainConfig, 0)
-	if err != nil {
-		return nil, i18n.NewError(ctx, msgs.MsgErrorAbiDecodeDomainInstanceConfig, err)
-	}
-	configJSON, err := pldtypes.StandardABISerializer().SerializeJSON(configValues)
-	if err != nil {
-		return nil, err
-	}
-	var config types.DomainInstanceConfig
-	err = json.Unmarshal(configJSON, &config)
-	return &config, err
+	return types.DecodeDomainInstanceConfig(ctx, domainConfig)
 }
 
 func (z *Zeto) validateDeploy(tx *prototk.DeployTransactionSpecification) (*types.InitializerParams, error) {
@@ -407,7 +508,7 @@ func (z *Zeto) validateDeployAndGetLogContext(ctx context.Context, txSpec *proto
 func validateTransactionCommon[T any](
 	ctx context.Context,
 	tx *prototk.TransactionSpecification,
-	getHandler func(method, tokenName string) T,
+	getHandler func(method, tokenName string, variant types.ZetoVariant) T,
 ) (*types.ParsedTransaction, T, error) {
 	var functionABI abi.Entry
 	err := json.Unmarshal([]byte(tx.FunctionAbiJson), &functionABI)
@@ -423,16 +524,16 @@ func validateTransactionCommon[T any](
 		return nil, zero, err
 	}
 
-	var abi *abi.Entry
+	var fnEntry *abi.Entry
 	if common.IsNonFungibleToken(domainConfig.TokenName) {
-		abi = types.ZetoNonFungibleABI.Functions()[functionABI.Name]
+		fnEntry = types.ZetoNonFungibleABI_V0.Functions()[functionABI.Name]
 	} else {
-		abi = types.ZetoFungibleABI.Functions()[functionABI.Name]
+		fnEntry = types.ZetoFungibleFunctionForVariant(domainConfig.Variant, functionABI.Name)
 	}
 
-	handler := getHandler(functionABI.Name, domainConfig.TokenName)
+	handler := getHandler(functionABI.Name, domainConfig.TokenName, domainConfig.Variant)
 	handlerValue := reflect.ValueOf(handler)
-	if abi == nil || handlerValue.IsNil() {
+	if fnEntry == nil || handlerValue.IsNil() {
 		var zero T
 		return nil, zero, i18n.NewError(ctx, msgs.MsgUnknownFunction, functionABI.Name)
 	}
@@ -451,7 +552,7 @@ func validateTransactionCommon[T any](
 		return nil, zero, i18n.NewError(ctx, msgs.MsgErrorValidateFuncParams, err)
 	}
 
-	signature := abi.SolString()
+	signature := fnEntry.SolString()
 	if tx.FunctionSignature != signature {
 		var zero T
 		return nil, zero, i18n.NewError(ctx, msgs.MsgUnexpectedFuncSignature, functionABI.Name, signature, tx.FunctionSignature)
@@ -473,11 +574,18 @@ func validateTransactionCommon[T any](
 }
 
 func (z *Zeto) validateTransaction(ctx context.Context, tx *prototk.TransactionSpecification) (*types.ParsedTransaction, types.DomainHandler, error) {
-	return validateTransactionCommon(
+	parsed, handler, err := validateTransactionCommon(
 		ctx,
 		tx,
 		z.GetHandler,
 	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, ok := z.variants.Implementations[parsed.DomainConfig.Variant]; !ok {
+		return nil, nil, i18n.NewError(ctx, msgs.MsgZetoVariantNotConfigured, parsed.DomainConfig.Variant)
+	}
+	return parsed, handler, nil
 }
 
 func (z *Zeto) validateTransactionAndGetLogContext(ctx context.Context, txSpec *prototk.TransactionSpecification) (context.Context, *types.ParsedTransaction, types.DomainHandler, error) {
@@ -508,27 +616,10 @@ func (z *Zeto) validateCall(ctx context.Context, call *prototk.TransactionSpecif
 	return validateTransactionCommon(
 		ctx,
 		call,
-		z.GetCallHandler,
+		func(m, tn string, _ types.ZetoVariant) types.DomainCallHandler {
+			return z.GetCallHandler(m, tn)
+		},
 	)
-}
-
-func (z *Zeto) registerEventSignatures(eventAbis abi.ABI) {
-	for _, event := range eventAbis.Events() {
-		switch event.Name {
-		case "UTXOMint":
-			z.events.mint = event.SolString()
-		case "UTXOTransfer":
-			z.events.transfer = event.SolString()
-		case "UTXOTransferWithEncryptedValues":
-			z.events.transferWithEnc = event.SolString()
-		case "UTXOWithdraw":
-			z.events.withdraw = event.SolString()
-		case "UTXOsLocked":
-			z.events.lock = event.SolString()
-		case "IdentityRegistered":
-			z.events.identityRegistered = event.SolString()
-		}
-	}
 }
 
 func (z *Zeto) HandleEventBatch(ctx context.Context, req *prototk.HandleEventBatchRequest) (*prototk.HandleEventBatchResponse, error) {
@@ -572,18 +663,24 @@ func (z *Zeto) HandleEventBatch(ctx context.Context, req *prototk.HandleEventBat
 	}
 	for _, ev := range req.Events {
 		var err error
-		switch ev.SoliditySignature {
-		case z.events.mint:
+		switch zetoEventsBySignature[ev.SoliditySignature] {
+		case zetoEventMint:
 			err = z.handleMintEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.events.transfer:
+		case zetoEventTransfer:
 			err = z.handleTransferEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.events.transferWithEnc:
+		case zetoEventTransferWithEnc:
 			err = z.handleTransferWithEncryptionEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.events.withdraw:
+		case zetoEventWithdraw:
 			err = z.handleWithdrawEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res)
-		case z.events.lock:
+		case zetoEventLocked:
 			err = z.handleLockedEvent(ctx, smtForStates, smtForLockedStates, ev, domainConfig.TokenName, &res)
-		case z.events.identityRegistered:
+		case zetoEventLockCreated:
+			err = z.handleZetoLockCreatedEvent(ctx, req.StateQueryContext, smtForStates, ev, domainConfig.TokenName, &res)
+		case zetoEventLockSpent:
+			err = z.handleZetoLockSpentLikeEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res, "ZetoLockSpent")
+		case zetoEventLockCancelled:
+			err = z.handleZetoLockSpentLikeEvent(ctx, smtForStates, ev, domainConfig.TokenName, &res, "ZetoLockCancelled")
+		case zetoEventIdentityRegistered:
 			err = z.handleIdentityRegisteredEvent(ctx, smtForKyc, ev, domainConfig.TokenName, &res)
 		}
 		if err != nil {
@@ -637,20 +734,20 @@ func (z *Zeto) Sign(ctx context.Context, req *prototk.SignRequest) (*prototk.Sig
 	ctx = log.WithComponent(ctx, "zeto")
 	switch req.PayloadType {
 	case zetosignerapi.PAYLOAD_DOMAIN_ZETO_NULLIFIER:
-		var coin *types.ZetoCoin
 		var hashInt *big.Int
 		keyPair, err := signercommon.NewBabyJubJubPrivateKey(req.PrivateKey)
 		if err == nil {
-			err = json.Unmarshal(req.Payload, &coin)
+			hashInt, err = calculateStateNullifier(ctx, req.Payload, babyjub.SkToBigInt(keyPair))
 		}
+		var nullifier pldtypes.Bytes32
 		if err == nil {
-			hashInt, err = signercommon.CalculateNullifier(coin.Amount.Int(), coin.Salt.Int(), babyjub.SkToBigInt(keyPair))
+			nullifier, err = (*pldtypes.HexUint256)(hashInt).Bytes32(ctx)
 		}
 		if err != nil {
 			return nil, i18n.WrapError(ctx, err, msgs.MsgNullifierGenerationFailed)
 		}
 		return &prototk.SignResponse{
-			Payload: common.IntTo32ByteSlice(hashInt),
+			Payload: nullifier.Bytes(),
 		}, nil
 	case zetosignerapi.PAYLOAD_DOMAIN_ZETO_SNARK:
 		proof, err := z.snarkProver.Sign(ctx, req.Algorithm, req.PayloadType, req.PrivateKey, req.Payload)
@@ -663,6 +760,36 @@ func (z *Zeto) Sign(ctx context.Context, req *prototk.SignRequest) (*prototk.Sig
 	default:
 		return nil, i18n.NewError(ctx, msgs.MsgUnknownSignPayload, req.PayloadType)
 	}
+}
+
+// calculateStateNullifier computes the nullifier of a coin or non-fungible token state, matching the nullifier the
+// token's circuit checks. A non-fungible token is told apart by its tokenID.
+func calculateStateNullifier(ctx context.Context, stateJSON []byte, privateKeyForZkp *big.Int) (*big.Int, error) {
+	var probe struct {
+		TokenID *pldtypes.HexUint256 `json:"tokenID"`
+	}
+	if err := json.Unmarshal(stateJSON, &probe); err != nil {
+		return nil, err
+	}
+	if probe.TokenID == nil {
+		var coin types.ZetoCoin
+		if err := json.Unmarshal(stateJSON, &coin); err != nil {
+			return nil, err
+		}
+		return signercommon.CalculateNullifier(coin.Amount.Int(), coin.Salt.Int(), privateKeyForZkp)
+	}
+	var nft types.ZetoNFToken
+	if err := json.Unmarshal(stateJSON, &nft); err != nil {
+		return nil, err
+	}
+	if nft.Salt == nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorNonFungibleNullifierPayload)
+	}
+	uriHash, err := utxo.HashTokenUri(nft.URI)
+	if err != nil {
+		return nil, err
+	}
+	return signercommon.CalculateNonFungibleNullifier(nft.TokenID.Int(), uriHash, nft.Salt.Int(), privateKeyForZkp)
 }
 
 func (z *Zeto) validateCoinState(ctx context.Context, state *prototk.EndorsableState) (string, error) {
@@ -714,10 +841,13 @@ func (z *Zeto) validateNFTState(ctx context.Context, state *prototk.EndorsableSt
 }
 
 func (z *Zeto) validateStateHash(ctx context.Context, hash *pldtypes.HexUint256, state *prototk.EndorsableState) (string, error) {
-	hashString := common.HexUint256To32ByteHexString(hash)
 	if state.Id == "" {
 		// if the requested state ID is empty, we simply set it
-		return hashString, nil
+		id, err := hash.Bytes32(ctx)
+		if err != nil {
+			return "", err
+		}
+		return id.String(), nil
 	}
 	// if the requested state ID is set, we compare it with the calculated hash
 	stateId, _ := pldtypes.ParseHexUint256(ctx, state.Id)
@@ -790,11 +920,6 @@ func (z *Zeto) CheckStateCompletion(ctx context.Context, req *prototk.CheckState
 		// TODO: Implement manifests similar to noto, to allow receipts to be delivered to listeners reliably with partial state avaialability.
 		NextMissingStateId: req.UnavailableStates.FirstUnavailableId,
 	}, nil
-}
-
-func (z *Zeto) IsBaseLedgerRevertRetryable(_ context.Context, _ *prototk.IsBaseLedgerRevertRetryableRequest) (*prototk.IsBaseLedgerRevertRetryableResponse, error) {
-	// TODO: this is just defaulting to the sequencer retry threshold and could be customized by the domain
-	return &prototk.IsBaseLedgerRevertRetryableResponse{Retryable: true}, nil
 }
 
 func (z *Zeto) InvokeRPC(ctx context.Context, _ *prototk.InvokeRPCRequest) (*prototk.InvokeRPCResponse, error) {

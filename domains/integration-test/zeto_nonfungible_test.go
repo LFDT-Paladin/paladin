@@ -16,17 +16,43 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-func TestZetoNonFungibleSuite(t *testing.T) {
-	contractsFile = "./zeto/config-for-deploy-non-fungible.yaml"
-	suite.Run(t, new(nonFungibleTestSuiteHelper))
+func TestNonFungibleZetoSuite(t *testing.T) {
+	if !helpers.ZetoZKArtifactsPresent(types.ZetoVariant_V0) {
+		t.Skip("ZKP artifacts missing for V0 (extract with Gradle :domains:zeto:extractZetoZkpVariants)")
+	}
+	suite.Run(t, &nonFungibleTestSuiteHelper{
+		zetoDomainTestSuite: zetoDomainTestSuite{
+			variant:       types.ZetoVariant_V0,
+			contractsFile: "./zeto/config-for-deploy-non-fungible.yaml",
+		},
+	})
+}
+
+// TestNonFungibleZetoV1Suite runs the same scenarios against the zeto-contracts ~v0.5.x tokens, on a domain configured
+// with variants. The private ABI is IZetoNonFungible_V0 for every variant; the variant changes the on-chain transfer
+// calldata (packed `bytes proof` instead of the discrete proof tuple and public inputs).
+func TestNonFungibleZetoV1Suite(t *testing.T) {
+	if !helpers.ZetoZKArtifactsPresent(types.ZetoVariant_V1) {
+		t.Skip("ZKP artifacts missing for V1 (extract with Gradle :domains:zeto:extractZetoZkpVariants)")
+	}
+	suite.Run(t, &nonFungibleTestSuiteHelper{
+		zetoDomainTestSuite: zetoDomainTestSuite{
+			variant:       types.ZetoVariant_V1,
+			contractsFile: "./zeto/config-for-deploy-non-fungible-v1.yaml",
+		},
+	})
 }
 
 type nonFungibleTestSuiteHelper struct {
 	zetoDomainTestSuite
 }
 
-func (s *nonFungibleTestSuiteHelper) TestZeto_NfAnon() {
+func (s *nonFungibleTestSuiteHelper) Test_Zeto_NfAnon() {
 	s.testZeto(s.T(), constants.TOKEN_NF_ANON, false)
+}
+
+func (s *nonFungibleTestSuiteHelper) Test_Zeto_NfAnonNullifier() {
+	s.testZeto(s.T(), constants.TOKEN_NF_ANON_NULLIFIER, true)
 }
 
 func (s *nonFungibleTestSuiteHelper) testZeto(t *testing.T, tokenName string, isNullifiersToken bool) {

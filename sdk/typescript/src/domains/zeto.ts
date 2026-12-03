@@ -2,7 +2,7 @@ import { TransactionType } from "../interfaces";
 import PaladinClient from "../paladin";
 import { TransactionFuture } from "../transaction";
 import { PaladinVerifier } from "../verifier";
-import * as zetoPrivateJSON from "./abis/IZetoFungible.json";
+import * as zetoPrivateJSON from "./abis/IZetoFungible_V1.json";
 import * as zetoNonFungiblePrivateJSON from "./abis/IZetoNonFungible.json";
 import * as zetoPublicJSON from "./abis/Zeto_Anon.json";
 
@@ -12,6 +12,7 @@ export const algorithmZetoSnarkBJJ = (domainName: string) =>
 export const IDEN3_PUBKEY_BABYJUBJUB_COMPRESSED_0X =
   "iden3_pubkey_babyjubjub_compressed_0x";
 
+// The SDK only supports the V1 private API (IZetoFungible_V1): createTransferLock / spendLock / cancelLock.
 const zetoAbi = zetoPrivateJSON.abi;
 const zetoNonFungibleAbi = zetoNonFungiblePrivateJSON.abi;
 const zetoPublicAbi = zetoPublicJSON.abi;
@@ -21,8 +22,39 @@ export const zetoConstructorABI = {
   inputs: [{ name: "tokenName", type: "string" }],
 };
 
+// Deploys a pool at a named variant rather than the domain's default. The variant decides the on-chain calldata shape —
+// zeto-contracts ~v0.5.x takes a single packed `bytes proof` where ~v0.2.x took a discrete proof tuple.
+export const zetoConstructorABIWithVariant = {
+  type: "constructor",
+  inputs: [
+    { name: "tokenName", type: "string" },
+    { name: "variant", type: "uint256" },
+  ],
+};
+
+// The lock is created by, and over the tokens of, the transaction sender.
+export interface ZetoCreateTransferLockParams {
+  recipients: ZetoTransfer[];
+  data: string;
+}
+
+export interface ZetoSpendLockParams {
+  lockId: string;
+  data: string;
+}
+
+// delegateLock on the pool: delegateLock(bytes32 lockId, bytes delegateArgs, address newSpender, bytes data).
+export interface ZetoDelegateLockParams {
+  lockId: string;
+  delegateArgs: string;
+  newSpender: string;
+  data: string;
+}
+
 export interface ZetoConstructorParams {
   tokenName: string;
+  // Omit to deploy at the domain's default variant
+  variant?: number;
 }
 
 export interface ZetoMintParams {
@@ -31,22 +63,6 @@ export interface ZetoMintParams {
 
 export interface ZetoTransferParams {
   transfers: ZetoTransfer[];
-}
-
-export interface ZetoLockParams {
-  amount: number;
-  delegate: string;
-}
-
-export interface ZetoTransferLockedParams {
-  lockedInputs: string[];
-  delegate: string;
-  transfers: ZetoTransfer[];
-}
-
-export interface ZetoDelegateLockParams {
-  utxos: string[];
-  delegate: string;
 }
 
 export interface ZetoSetERC20Params {
@@ -115,19 +131,24 @@ export class ZetoNonFungibleFuture extends TransactionFuture {
 }
 
 export class ZetoFactory {
-  constructor(private paladin: PaladinClient, public readonly domain: string) {}
+  constructor(private paladin: PaladinClient, public readonly domain: string) { }
 
   using(paladin: PaladinClient) {
     return new ZetoFactory(paladin, this.domain);
   }
 
   newZeto(from: PaladinVerifier, data: ZetoConstructorParams) {
+    // The variant constructor carries an extra param, so the ABI has to match what is actually being sent.
+    const abi =
+      data.variant !== undefined
+        ? zetoConstructorABIWithVariant
+        : zetoConstructorABI;
     return new ZetoFuture(
       this.paladin,
       this.paladin.sendTransaction({
         type: TransactionType.PRIVATE,
         domain: this.domain,
-        abi: [zetoConstructorABI],
+        abi: [abi],
         function: "",
         from: from.lookup,
         data,
@@ -156,7 +177,7 @@ export class ZetoInstance {
   constructor(
     private paladin: PaladinClient,
     public readonly address: string
-  ) {}
+  ) { }
 
   using(paladin: PaladinClient) {
     const zeto = new ZetoInstance(paladin, this.address);
@@ -197,49 +218,34 @@ export class ZetoInstance {
     );
   }
 
-  transferLocked(from: PaladinVerifier, data: ZetoTransferLockedParams) {
+  // --- Lock lifecycle (IZetoFungible_V1) ------------------------------------------------------------------
+  // The spend recipients are pinned when the lock is created, so the delegate's spendLock can be encoded and
+  // authorised ahead of time.
+
+  createTransferLock(from: PaladinVerifier, data: ZetoCreateTransferLockParams) {
     return new TransactionFuture(
       this.paladin,
       this.paladin.sendTransaction({
         type: TransactionType.PRIVATE,
         abi: zetoAbi,
-        function: "transferLocked",
+        function: "createTransferLock",
         to: this.address,
         from: from.lookup,
         data: {
-          lockedInputs: data.lockedInputs,
-          delegate: data.delegate,
-          transfers: data.transfers.map((t) => ({ ...t, to: t.to.lookup })),
+          recipients: data.recipients.map((t) => ({ ...t, to: t.to.lookup })),
+          data: data.data,
         },
       })
     );
   }
 
-  prepareTransferLocked(from: PaladinVerifier, data: ZetoTransferLockedParams) {
+  prepareSpendLock(from: PaladinVerifier, data: ZetoSpendLockParams) {
     return new TransactionFuture(
       this.paladin,
       this.paladin.prepareTransaction({
         type: TransactionType.PRIVATE,
         abi: zetoAbi,
-        function: "transferLocked",
-        to: this.address,
-        from: from.lookup,
-        data: {
-          lockedInputs: data.lockedInputs,
-          delegate: data.delegate,
-          transfers: data.transfers.map((t) => ({ ...t, to: t.to.lookup })),
-        },
-      })
-    );
-  }
-
-  lock(from: PaladinVerifier, data: ZetoLockParams) {
-    return new TransactionFuture(
-      this.paladin,
-      this.paladin.sendTransaction({
-        type: TransactionType.PRIVATE,
-        abi: zetoAbi,
-        function: "lock",
+        function: "spendLock",
         to: this.address,
         from: from.lookup,
         data,
@@ -247,6 +253,7 @@ export class ZetoInstance {
     );
   }
 
+  // Hands the lock to a new spender. Only the current spender — the submitter of the public createLock — may call it.
   delegateLock(from: PaladinVerifier, data: ZetoDelegateLockParams) {
     return new TransactionFuture(
       this.paladin,
@@ -256,11 +263,7 @@ export class ZetoInstance {
         function: "delegateLock",
         to: this.address,
         from: from.lookup,
-        data: {
-          data: "0x",
-          utxos: data.utxos,
-          delegate: data.delegate,
-        },
+        data,
       })
     );
   }
@@ -315,7 +318,7 @@ export class ZetoInstance {
     return await this.paladin.call({
       type: TransactionType.PRIVATE,
       domain: "zeto",
-      abi: zetoPrivateJSON.abi,
+      abi: zetoAbi,
       function: "balanceOf",
       to: this.address,
       from: from.lookup,
@@ -328,7 +331,7 @@ export class ZetoNonFungibleInstance {
   constructor(
     private paladin: PaladinClient,
     public readonly address: string
-  ) {}
+  ) { }
 
   using(paladin: PaladinClient) {
     return new ZetoNonFungibleInstance(paladin, this.address);

@@ -19,7 +19,6 @@ import (
 	"context"
 	"encoding/json"
 	"math/big"
-	"slices"
 	"strings"
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
@@ -40,6 +39,11 @@ import (
 
 var _ types.DomainHandler = &lockHandler{}
 
+// lockHandler implements the V0 (lock + transferLocked) locking flow only; V1 pools use createLock/spendLock/cancelLock.
+//
+// Nullifier tokens are NOT supported in the V0 locking flows (lock, transferLocked). This handler does not make any
+// guarantees about the nullifiers of the locked outputs it produces, and locked coins of a V0 nullifier token may not
+// be spendable through Paladin. Use a V1 pool for locking with nullifier tokens.
 type lockHandler struct {
 	baseHandler
 	callbacks plugintk.DomainCallbacks
@@ -139,10 +143,14 @@ func (h *lockHandler) Assemble(ctx context.Context, tx *types.ParsedTransaction,
 	var outputStates []*pb.NewState
 	remainder := big.NewInt(0).Sub(inputStates.total, params.Amount.Int())
 	if remainder.Sign() > 0 {
+		remainderAmount, err := newRemainderAmount(ctx, remainder)
+		if err != nil {
+			return nil, err
+		}
 		remainderOutputEntries := []*types.FungibleTransferParamEntry{
 			{
 				To:     tx.Transaction.From, // remainder outputs are for the sender themselves
-				Amount: pldtypes.Uint64ToUint256(remainder.Uint64()),
+				Amount: remainderAmount,
 			},
 		}
 		outputCoins, outputStates, err = prepareOutputsForTransfer(ctx, useNullifiers, remainderOutputEntries, req.ResolvedVerifiers, h.stateSchemas.CoinSchema, h.name)
@@ -161,15 +169,27 @@ func (h *lockHandler) Assemble(ctx context.Context, tx *types.ParsedTransaction,
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorPrepTxOutputs, err)
 	}
+	// Nullifier tokens are not supported in the V0 locking flows, so no nullifier handling is attempted for the locked
+	// outputs here (the nullifier specs produced by prepareOutputsForTransfer are left as-is, not curated for spending).
 	outputStates = append(outputStates, lockedOutputStates...)
 
 	contractAddress, err := pldtypes.ParseEthAddress(req.Transaction.ContractInfo.ContractAddress)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorDecodeContractAddress, err)
 	}
-	allOutputCoins := slices.Concat(outputCoins, lockedOutputCoins)
-	circuit := (*tx.DomainConfig.Circuits)[types.METHOD_TRANSFER] // use the transfer circuit for locking proofs
-	payloadBytes, err := formatTransferProvingRequest(ctx, h.callbacks, h.stateSchemas.MerkleTreeRootSchema, h.stateSchemas.MerkleTreeNodeSchema, signercommon.GetHasher(), inputStates.coins, allOutputCoins, circuit, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress)
+	allOutputCoins := lockTransitionOutputCoinsForProof(tx.DomainConfig.Variant, outputCoins, lockedOutputCoins)
+	circuit, err := tx.DomainConfig.Circuit(ctx, types.METHOD_TRANSFER)
+	if err != nil {
+		return nil, err
+	}
+	// Nullifier transfer witness has no lockDelegate (same as zeto_anon_nullifier createLock prepareProof).
+	payloadBytes, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: newMerkleTreeContext(h.callbacks, h.stateSchemas, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress),
+		hasher:            signercommon.GetHasher(),
+		inputCoins:        inputStates.coins,
+		outputCoins:       allOutputCoins,
+		circuit:           circuit,
+	})
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}
@@ -216,7 +236,11 @@ func (h *lockHandler) Prepare(ctx context.Context, tx *types.ParsedTransaction, 
 
 	var unlockedOutputStates []*pb.EndorsableState
 	var lockedOutputStates []*pb.EndorsableState
+	coinSchemaID := h.stateSchemas.CoinSchema.Id
 	for _, state := range req.OutputStates {
+		if sid := state.GetSchemaId(); sid != "" && sid != coinSchemaID {
+			continue
+		}
 		var coin types.ZetoCoin
 		if err := json.Unmarshal([]byte(state.StateDataJson), &coin); err != nil {
 			return nil, i18n.NewError(ctx, msgs.MsgErrorUnmarshalStateData, err)

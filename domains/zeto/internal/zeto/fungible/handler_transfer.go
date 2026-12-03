@@ -81,6 +81,19 @@ var transferABI_withEncryption = &abi.Entry{
 	},
 }
 
+// fungibleTransferOnchainPackedABI matches ZetoFungible.transfer packing Groth16 + public metadata into `bytes proof`
+// (see upstream zeto solidity lib/zeto_fungible.sol).
+var fungibleTransferOnchainPackedABI = &abi.Entry{
+	Type: abi.Function,
+	Name: types.METHOD_TRANSFER,
+	Inputs: abi.ParameterArray{
+		{Name: "inputs", Type: "uint256[]"},
+		{Name: "outputs", Type: "uint256[]"},
+		{Name: "proof", Type: "bytes"},
+		{Name: "data", Type: "bytes"},
+	},
+}
+
 func NewTransferHandler(name string, callbacks plugintk.DomainCallbacks, coinSchema, merkleTreeRootSchema, merkleTreeNodeSchema, dataSchema *pb.StateSchema) *transferHandler {
 	return &transferHandler{
 		baseHandler: baseHandler{
@@ -160,11 +173,14 @@ func (h *transferHandler) Assemble(ctx context.Context, tx *types.ParsedTransact
 	remainder := big.NewInt(0).Sub(inputStates.total, expectedTotal)
 	if remainder.Sign() > 0 {
 		// add the remainder as an output to the sender themselves
-		remainderHex := pldtypes.HexUint256(*remainder)
+		remainderAmount, err := newRemainderAmount(ctx, remainder)
+		if err != nil {
+			return nil, err
+		}
 		remainderParams := []*types.FungibleTransferParamEntry{
 			{
 				To:     tx.Transaction.From,
-				Amount: &remainderHex,
+				Amount: remainderAmount,
 			},
 		}
 		returnedCoins, returnedStates, err := prepareOutputsForTransfer(ctx, useNullifiers, remainderParams, req.ResolvedVerifiers, h.stateSchemas.CoinSchema, h.name)
@@ -188,7 +204,17 @@ func (h *transferHandler) Assemble(ctx context.Context, tx *types.ParsedTransact
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorDecodeContractAddress, err)
 	}
-	payloadBytes, err := formatTransferProvingRequest(ctx, h.callbacks, h.stateSchemas.MerkleTreeRootSchema, h.stateSchemas.MerkleTreeNodeSchema, signercommon.GetHasher(), inputStates.coins, outputCoins, (*tx.DomainConfig.Circuits)[types.METHOD_TRANSFER], tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress)
+	circuit, err := tx.DomainConfig.Circuit(ctx, types.METHOD_TRANSFER)
+	if err != nil {
+		return nil, err
+	}
+	payloadBytes, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: newMerkleTreeContext(h.callbacks, h.stateSchemas, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress),
+		hasher:            signercommon.GetHasher(),
+		inputCoins:        inputStates.coins,
+		outputCoins:       outputCoins,
+		circuit:           circuit,
+	})
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}
@@ -242,22 +268,40 @@ func (h *transferHandler) Prepare(ctx context.Context, tx *types.ParsedTransacti
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorEncodeTxData, err)
 	}
-	params := map[string]any{
-		"outputs": outputs,
-		"proof":   common.EncodeProof(proofRes.Proof),
-		"data":    data,
-	}
-	transferFunction := getTransferABI(tx.DomainConfig.TokenName)
-	if common.IsEncryptionToken(tx.DomainConfig.TokenName) {
-		params["ecdhPublicKey"] = strings.Split(proofRes.PublicInputs["ecdhPublicKey"], ",")
-		params["encryptionNonce"] = proofRes.PublicInputs["encryptionNonce"]
-		params["encryptedValues"] = strings.Split(proofRes.PublicInputs["encryptedValues"], ",")
-	}
-	if common.IsNullifiersToken(tx.DomainConfig.TokenName) {
-		params["nullifiers"] = strings.Split(proofRes.PublicInputs["nullifiers"], ",")
-		params["root"] = proofRes.PublicInputs["root"]
+	transferFunction := getTransferABI(tx.DomainConfig.TokenName, tx.DomainConfig.Variant)
+	var params map[string]any
+	if types.UseZetoOnchainPackedProofCalldata(tx.DomainConfig.Variant) {
+		proofBytes, err := common.EncodeZetoOnchainTransferProofBytes(ctx, tx.DomainConfig.TokenName, proofRes.Proof, proofRes.PublicInputs, false)
+		if err != nil {
+			return nil, i18n.WrapError(ctx, err, msgs.MsgErrorMarshalPrepedParams)
+		}
+		inCol := inputs
+		if common.IsNullifiersToken(tx.DomainConfig.TokenName) {
+			inCol = strings.Split(proofRes.PublicInputs["nullifiers"], ",")
+		}
+		params = map[string]any{
+			"inputs":  inCol,
+			"outputs": outputs,
+			"proof":   pldtypes.HexBytes(proofBytes).HexString0xPrefix(),
+			"data":    data,
+		}
 	} else {
-		params["inputs"] = inputs
+		params = map[string]any{
+			"outputs": outputs,
+			"proof":   common.EncodeProof(proofRes.Proof),
+			"data":    data,
+		}
+		if common.IsEncryptionToken(tx.DomainConfig.TokenName) {
+			params["ecdhPublicKey"] = strings.Split(proofRes.PublicInputs["ecdhPublicKey"], ",")
+			params["encryptionNonce"] = proofRes.PublicInputs["encryptionNonce"]
+			params["encryptedValues"] = strings.Split(proofRes.PublicInputs["encryptedValues"], ",")
+		}
+		if common.IsNullifiersToken(tx.DomainConfig.TokenName) {
+			params["nullifiers"] = strings.Split(proofRes.PublicInputs["nullifiers"], ",")
+			params["root"] = proofRes.PublicInputs["root"]
+		} else {
+			params["inputs"] = inputs
+		}
 	}
 	paramsJSON, err := json.Marshal(params)
 	if err != nil {
@@ -283,7 +327,10 @@ func (h *transferHandler) Prepare(ctx context.Context, tx *types.ParsedTransacti
 	}, nil
 }
 
-func getTransferABI(tokenName string) *abi.Entry {
+func getTransferABI(tokenName string, variant types.ZetoVariant) *abi.Entry {
+	if types.UseZetoOnchainPackedProofCalldata(variant) {
+		return fungibleTransferOnchainPackedABI
+	}
 	transferFunction := transferABI
 	if common.IsEncryptionToken(tokenName) {
 		transferFunction = transferABI_withEncryption

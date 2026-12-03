@@ -25,7 +25,6 @@ import (
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/msgs"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/common"
 	signercommon "github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/signer/common"
-	zetosmt "github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/smt"
 	corepb "github.com/LFDT-Paladin/paladin/domains/zeto/pkg/proto"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/types"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner"
@@ -35,10 +34,9 @@ import (
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/plugintk"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	pb "github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
-	"github.com/LFDT-Paladin/paladin/toolkit/pkg/smt"
 
-	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"github.com/hyperledger-firefly/signer/pkg/abi"
+	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -70,6 +68,18 @@ var withdrawABI_nullifiers = &abi.Entry{
 		{Name: "output", Type: "uint256"},
 		{Name: "root", Type: "uint256"},
 		{Name: "proof", Type: "tuple", InternalType: "struct Commonlib.Proof", Components: common.ProofComponents},
+		{Name: "data", Type: "bytes"},
+	},
+}
+
+var withdrawOnchainPackedABI = &abi.Entry{
+	Type: abi.Function,
+	Name: types.METHOD_WITHDRAW,
+	Inputs: abi.ParameterArray{
+		{Name: "amount", Type: "uint256"},
+		{Name: "inputs", Type: "uint256[]"},
+		{Name: "output", Type: "uint256"},
+		{Name: "proof", Type: "bytes"},
 		{Name: "data", Type: "bytes"},
 	},
 }
@@ -135,7 +145,11 @@ func (h *withdrawHandler) Assemble(ctx context.Context, tx *types.ParsedTransact
 	}
 
 	remainder := big.NewInt(0).Sub(inputStates.total, amount.Int())
-	outputCoin, outputState, err := h.prepareOutput(ctx, useNullifiers, pldtypes.MustParseHexUint256(remainder.Text(10)), resolvedSender)
+	remainderAmount, err := newRemainderAmount(ctx, remainder)
+	if err != nil {
+		return nil, err
+	}
+	outputCoin, outputState, err := h.prepareOutput(ctx, useNullifiers, remainderAmount, resolvedSender)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorPrepTxOutputs, err)
 	}
@@ -144,7 +158,11 @@ func (h *withdrawHandler) Assemble(ctx context.Context, tx *types.ParsedTransact
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorDecodeContractAddress, err)
 	}
-	payloadBytes, err := h.formatProvingRequest(ctx, inputStates.coins, outputCoin, (*tx.DomainConfig.Circuits)[types.METHOD_WITHDRAW], tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress)
+	circuit, err := tx.DomainConfig.Circuit(ctx, types.METHOD_WITHDRAW)
+	if err != nil {
+		return nil, err
+	}
+	payloadBytes, err := h.formatProvingRequest(ctx, inputStates.coins, outputCoin, circuit, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}
@@ -218,19 +236,40 @@ func (h *withdrawHandler) Prepare(ctx context.Context, tx *types.ParsedTransacti
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorEncodeTxData, err)
 	}
-	params := map[string]any{
-		"amount": amount.Int().Text(10),
-		"inputs": inputs,
-		"output": output,
-		"proof":  common.EncodeProof(proofRes.Proof),
-		"data":   data,
+	var params map[string]any
+	var withdrawFunction *abi.Entry
+	if types.UseZetoOnchainPackedProofCalldata(tx.DomainConfig.Variant) {
+		withdrawFunction = withdrawOnchainPackedABI
+		proofBytes, err := common.EncodeZetoOnchainWithdrawProofBytes(ctx, tx.DomainConfig.TokenName, proofRes.Proof, proofRes.PublicInputs)
+		if err != nil {
+			return nil, i18n.WrapError(ctx, err, msgs.MsgErrorMarshalPrepedParams)
+		}
+		inCol := inputs
+		if common.IsNullifiersToken(tx.DomainConfig.TokenName) {
+			inCol = strings.Split(proofRes.PublicInputs["nullifiers"], ",")
+		}
+		params = map[string]any{
+			"amount": amount.Int().Text(10),
+			"inputs": inCol,
+			"output": output,
+			"proof":  pldtypes.HexBytes(proofBytes).HexString0xPrefix(),
+			"data":   data,
+		}
+	} else {
+		params = map[string]any{
+			"amount": amount.Int().Text(10),
+			"inputs": inputs,
+			"output": output,
+			"proof":  common.EncodeProof(proofRes.Proof),
+			"data":   data,
+		}
+		if common.IsNullifiersToken(tx.DomainConfig.TokenName) {
+			delete(params, "inputs")
+			params["nullifiers"] = strings.Split(proofRes.PublicInputs["nullifiers"], ",")
+			params["root"] = proofRes.PublicInputs["root"]
+		}
+		withdrawFunction = getWithdrawABI(tx.DomainConfig.TokenName)
 	}
-	if common.IsNullifiersToken(tx.DomainConfig.TokenName) {
-		delete(params, "inputs")
-		params["nullifiers"] = strings.Split(proofRes.PublicInputs["nullifiers"], ",")
-		params["root"] = proofRes.PublicInputs["root"]
-	}
-	withdrawFunction := getWithdrawABI(tx.DomainConfig.TokenName)
 	paramsJSON, err := json.Marshal(params)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalPrepedParams, err)
@@ -278,7 +317,7 @@ func (h *withdrawHandler) prepareOutput(ctx context.Context, useNullifiers bool,
 func (h *withdrawHandler) formatProvingRequest(ctx context.Context, inputCoins []*types.ZetoCoin, outputCoin *types.ZetoCoin, circuit *zetosignerapi.Circuit, tokenName, stateQueryContext string, contractAddress *pldtypes.EthAddress) ([]byte, error) {
 	inputSize := common.GetInputSize(len(inputCoins))
 	inputCommitments := make([]string, inputSize)
-	inputValueInts := make([]uint64, inputSize)
+	inputValues := make([]string, inputSize)
 	inputSalts := make([]string, inputSize)
 	inputOwner := inputCoins[0].Owner.String()
 	for i := 0; i < inputSize; i++ {
@@ -289,10 +328,11 @@ func (h *withdrawHandler) formatProvingRequest(ctx context.Context, inputCoins [
 				return nil, i18n.NewError(ctx, msgs.MsgErrorHashInputState, err)
 			}
 			inputCommitments[i] = hash.Int().Text(16)
-			inputValueInts[i] = coin.Amount.Int().Uint64()
+			inputValues[i] = coin.Amount.Int().Text(10)
 			inputSalts[i] = coin.Salt.Int().Text(16)
 		} else {
 			inputCommitments[i] = "0"
+			inputValues[i] = "0"
 			inputSalts[i] = "0"
 		}
 	}
@@ -302,14 +342,14 @@ func (h *withdrawHandler) formatProvingRequest(ctx context.Context, inputCoins [
 		return nil, i18n.NewError(ctx, msgs.MsgErrorHashOutputState, err)
 	}
 	outputCommitment := hash.Int().Text(16)
-	outputValueInt := outputCoin.Amount.Int().Uint64()
+	outputValue := outputCoin.Amount.Int().Text(10)
 	outputSalt := outputCoin.Salt.Int().Text(16)
 	outputOwner := outputCoin.Owner.String()
 
 	var extras []byte
 	if circuit.UsesNullifiers {
-		smtName := zetosmt.MerkleTreeName(tokenName, contractAddress)
-		mt, err := common.NewMerkleTreeSpec(ctx, smtName, smt.StatesTree, h.callbacks, h.stateSchemas.MerkleTreeRootSchema.Id, h.stateSchemas.MerkleTreeNodeSchema.Id, stateQueryContext)
+		mtc := newMerkleTreeContext(h.callbacks, h.stateSchemas, tokenName, stateQueryContext, contractAddress)
+		mt, err := mtc.statesTree(ctx, false)
 		if err != nil {
 			return nil, err
 		}
@@ -331,7 +371,7 @@ func (h *withdrawHandler) formatProvingRequest(ctx context.Context, inputCoins [
 		extras = protoExtras
 	}
 
-	tokenSecrets, err := marshalTokenSecrets(inputValueInts, []uint64{outputValueInt})
+	tokenSecrets, err := marshalTokenSecrets(inputValues, []string{outputValue})
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalValuesFungible, err)
 	}

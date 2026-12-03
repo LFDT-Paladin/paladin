@@ -1,13 +1,24 @@
+# Upstream ABI+bytecode under helpers/abis/zkp/v0.2.2/; factory at helpers/abis/. Variant V0, ZKP root v0.2.2.
 contracts:
   factory:
     abiAndBytecode:
-      path: ./helpers/abis/ZetoFactory.json
+      path: ./helpers/abis/ZetoFactory_V1.json
   # the Zeto factory is a CloneFactory, which needs implementation
   # contracts to be set
   implementations:
+    # Linked by Zeto_NfAnonNullifier for its on-chain Merkle tree of UTXOs
+    - name: PoseidonUnit2L
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.2.2/Poseidon2.json
+    - name: PoseidonUnit3L
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.2.2/Poseidon3.json
+    - name: SmtLib
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.2.2/SmtLib.json
     - name: Groth16Verifier_NfAnon
       abiAndBytecode:
-        path: ./helpers/abis/Groth16Verifier_NfAnon.json
+        path: ./helpers/abis/zkp/v0.2.2/Groth16Verifier_NfAnon.json
     - name: Zeto_NfAnon
       verifier: Groth16Verifier_NfAnon
       circuits:
@@ -21,4 +32,23 @@ contracts:
           name: not_implemented
       cloneable: true
       abiAndBytecode:
-        path: ./helpers/abis/Zeto_NfAnon.json
+        path: ./helpers/abis/zkp/v0.2.2/Zeto_NfAnon.json
+    - name: Groth16Verifier_NfAnonNullifierTransfer
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.2.2/Groth16Verifier_NfAnonNullifierTransfer.json
+    - name: Zeto_NfAnonNullifier
+      verifier: Groth16Verifier_NfAnonNullifierTransfer
+      circuits:
+        transfer:
+          name: nf_anon_nullifier_transfer
+          usesNullifiers: true
+        transferLocked:
+          name: nf_anon_nullifier_transfer
+          usesNullifiers: true
+        deposit:
+          name: not_implemented
+        withdraw:
+          name: not_implemented
+      cloneable: true
+      abiAndBytecode:
+        path: ./helpers/abis/zkp/v0.2.2/Zeto_NfAnonNullifier.json

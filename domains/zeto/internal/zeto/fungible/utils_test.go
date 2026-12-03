@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/LFDT-Paladin/paladin/domains/zeto/internal/zeto/signer/common"
+	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/constants"
+	corepb "github.com/LFDT-Paladin/paladin/domains/zeto/pkg/proto"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/types"
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner/zetosignerapi"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
@@ -15,7 +17,94 @@ import (
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
+
+func TestQualifiedRecipients(t *testing.T) {
+	amt := pldtypes.Uint64ToUint256(1)
+	in := []*types.FungibleTransferParamEntry{
+		{To: "controller", Amount: amt},
+		nil,
+		{To: "alice@node2", Amount: amt},
+	}
+	out, err := qualifiedRecipients(t.Context(), in, "controller@node1")
+	require.NoError(t, err)
+	require.Len(t, out, 2)
+	assert.Equal(t, "controller@node1", out[0].To, "a bare recipient takes the sender's node")
+	assert.Equal(t, "alice@node2", out[1].To, "an already qualified recipient is kept")
+	assert.Equal(t, "controller", in[0].To, "the input entries are not modified")
+}
+
+func TestQualifiedRecipientsErrors(t *testing.T) {
+	amt := pldtypes.Uint64ToUint256(1)
+	// the sender always arrives fully qualified, so a bare one is rejected
+	_, err := qualifiedRecipients(t.Context(), []*types.FungibleTransferParamEntry{{To: "bob", Amount: amt}}, "controller")
+	assert.ErrorContains(t, err, "PD020017")
+	// malformed recipient identities fail up front, rather than at verifier resolution
+	for _, to := range []string{"a@b@c", "bad identity", ""} {
+		_, err = qualifiedRecipients(t.Context(), []*types.FungibleTransferParamEntry{{To: to, Amount: amt}}, "controller@node1")
+		assert.Error(t, err, "recipient %q", to)
+	}
+}
+
+func TestSpendRecipientsForLockInfo_NilParams(t *testing.T) {
+	recipients, err := spendRecipientsForLockInfo(t.Context(), nil, "alice@node")
+	require.NoError(t, err)
+	assert.Empty(t, recipients)
+}
+
+func TestSpendRecipientsForLockInfo_UnqualifiedSender(t *testing.T) {
+	_, err := spendRecipientsForLockInfo(t.Context(), &types.CreateLockParams{
+		Recipients: []*types.FungibleTransferParamEntry{{To: "bob", Amount: pldtypes.Uint64ToUint256(1)}},
+	}, "alice")
+	assert.ErrorContains(t, err, "PD020017")
+}
+
+func TestTrimZeroUtxos(t *testing.T) {
+	assert.Equal(t, []string{"0x01", "0x02"}, trimZeroUtxos([]string{"0", "0x01", "0", "0x02"}))
+	assert.Empty(t, trimZeroUtxos([]string{"0", "0"}))
+}
+
+func TestLockTransitionOutputCoinsForProof(t *testing.T) {
+	unlocked, _ := makeCoin(testCoinStateJSON(false))
+	locked, _ := makeCoin(testCoinStateJSON(true))
+	v1 := lockTransitionOutputCoinsForProof(types.ZetoVariant_V1, []*types.ZetoCoin{unlocked}, []*types.ZetoCoin{locked})
+	require.Len(t, v1, 2)
+	assert.True(t, v1[0].Locked)
+	v0 := lockTransitionOutputCoinsForProof(types.ZetoVariant_V0, []*types.ZetoCoin{unlocked}, []*types.ZetoCoin{locked})
+	require.Len(t, v0, 2)
+	assert.False(t, v0[0].Locked)
+}
+
+func TestUtxosFromCoins(t *testing.T) {
+	ctx := context.Background()
+	coin, err := makeCoin(testCoinStateJSON(false))
+	require.NoError(t, err)
+	outs, err := utxosFromCoins(ctx, []*types.ZetoCoin{coin}, 2)
+	require.NoError(t, err)
+	require.Len(t, outs, 2)
+	assert.NotEqual(t, "0", outs[0])
+}
+
+func TestCancelRecipientsForLockInfo(t *testing.T) {
+	amt := pldtypes.Uint64ToUint256(100)
+	parsed := cancelRecipientsForLockInfo("controller", amt)
+	require.Len(t, parsed, 1)
+	assert.Equal(t, "controller", parsed[0].To)
+	assert.Equal(t, amt.Int().Int64(), parsed[0].Amount.Int().Int64())
+}
+
+func TestSpendRecipientsForLockInfo(t *testing.T) {
+	amt := pldtypes.Uint64ToUint256(1)
+	parsed, err := spendRecipientsForLockInfo(t.Context(), &types.CreateLockParams{
+		Recipients: []*types.FungibleTransferParamEntry{
+			{To: "controller", Amount: amt},
+		},
+	}, "controller@node1")
+	require.NoError(t, err)
+	require.Len(t, parsed, 1)
+	assert.Equal(t, "controller@node1", parsed[0].To)
+}
 
 func TestGetAlgoZetoSnarkBJJ(t *testing.T) {
 	h := &mintHandler{
@@ -176,20 +265,20 @@ func TestValidateTransferParams(t *testing.T) {
 func TestMarshalTokenSecrets(t *testing.T) {
 	tests := []struct {
 		name      string
-		input     []uint64
-		output    []uint64
+		input     []string
+		output    []string
 		expectErr bool
 	}{
 		{
 			name:      "valid input and output",
-			input:     []uint64{1, 2, 3},
-			output:    []uint64{4, 5, 6},
+			input:     []string{"1", "2", "3"},
+			output:    []string{"4", "5", "6"},
 			expectErr: false,
 		},
 		{
 			name:      "empty input and output",
-			input:     []uint64{},
-			output:    []uint64{},
+			input:     []string{},
+			output:    []string{},
 			expectErr: false,
 		},
 		{
@@ -368,39 +457,41 @@ func TestFormatTransferProvingRequestMerkleProofPadding(t *testing.T) {
 	t.Run("with delegate sets delegate field", func(t *testing.T) {
 		delegate := "0xabcdefabcdefabcdefabcdefabcdefabcdefabcdef"
 
-		result, err := formatTransferProvingRequest(
-			ctx,
-			mockCallbacks,
-			merkleTreeRootSchema,
-			merkleTreeNodeSchema,
-			common.GetHasher(),
-			inputCoins,
-			outputCoins,
-			circuit,
-			"Zeto_AnonNullifier",
-			"testContext",
-			contractAddress,
-			delegate,
-		)
+		result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+			merkleTreeContext: merkleTreeContext{
+				callbacks:            mockCallbacks,
+				merkleTreeRootSchema: merkleTreeRootSchema,
+				merkleTreeNodeSchema: merkleTreeNodeSchema,
+				stateQueryContext:    "testContext",
+				tokenName:            "Zeto_AnonNullifier",
+				contractAddress:      contractAddress,
+			},
+			hasher:      common.GetHasher(),
+			inputCoins:  inputCoins,
+			outputCoins: outputCoins,
+			circuit:     circuit,
+			delegate:    delegate,
+		})
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "simulated merkle tree error") // MsgErrorGenerateMTP
 		assert.Nil(t, result)
 	})
 
 	t.Run("without delegate does not set delegate field", func(t *testing.T) {
-		result, err := formatTransferProvingRequest(
-			ctx,
-			mockCallbacks,
-			merkleTreeRootSchema,
-			merkleTreeNodeSchema,
-			common.GetHasher(),
-			inputCoins,
-			outputCoins,
-			circuit,
-			"Zeto_AnonNullifier",
-			"testContext",
-			contractAddress,
-		)
+		result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+			merkleTreeContext: merkleTreeContext{
+				callbacks:            mockCallbacks,
+				merkleTreeRootSchema: merkleTreeRootSchema,
+				merkleTreeNodeSchema: merkleTreeNodeSchema,
+				stateQueryContext:    "testContext",
+				tokenName:            "Zeto_AnonNullifier",
+				contractAddress:      contractAddress,
+			},
+			hasher:      common.GetHasher(),
+			inputCoins:  inputCoins,
+			outputCoins: outputCoins,
+			circuit:     circuit,
+		})
 
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "simulated merkle tree error") // MsgErrorGenerateMTP
@@ -428,20 +519,21 @@ func TestFormatTransferProvingRequestMerkleProofPadding(t *testing.T) {
 			},
 		}
 
-		result, err := formatTransferProvingRequest(
-			ctx,
-			mockCallbacksNullifier,
-			merkleTreeRootSchema,
-			merkleTreeNodeSchema,
-			common.GetHasher(),
-			inputCoinsSize3,
-			outputCoins,
-			circuit,
-			"Zeto_AnonNullifier",
-			"testContext",
-			contractAddress,
-			delegate,
-		)
+		result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+			merkleTreeContext: merkleTreeContext{
+				callbacks:            mockCallbacksNullifier,
+				merkleTreeRootSchema: merkleTreeRootSchema,
+				merkleTreeNodeSchema: merkleTreeNodeSchema,
+				stateQueryContext:    "testContext",
+				tokenName:            "Zeto_AnonNullifier",
+				contractAddress:      contractAddress,
+			},
+			hasher:      common.GetHasher(),
+			inputCoins:  inputCoinsSize3,
+			outputCoins: outputCoins,
+			circuit:     circuit,
+			delegate:    delegate,
+		})
 		assert.NoError(t, err)
 		assert.NotNil(t, result)
 	})
@@ -462,20 +554,21 @@ func TestFormatTransferProvingRequestMerkleProofPadding(t *testing.T) {
 			},
 		}
 
-		result, err := formatTransferProvingRequest(
-			ctx,
-			mockCallbacksNullifierKyc,
-			merkleTreeRootSchema,
-			merkleTreeNodeSchema,
-			common.GetHasher(),
-			inputCoinsSize3,
-			outputCoins,
-			circuitKyc,
-			"Zeto_AnonNullifierKyc",
-			"testContext",
-			contractAddress,
-			delegate,
-		)
+		result, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+			merkleTreeContext: merkleTreeContext{
+				callbacks:            mockCallbacksNullifierKyc,
+				merkleTreeRootSchema: merkleTreeRootSchema,
+				merkleTreeNodeSchema: merkleTreeNodeSchema,
+				stateQueryContext:    "testContext",
+				tokenName:            "Zeto_AnonNullifierKyc",
+				contractAddress:      contractAddress,
+			},
+			hasher:      common.GetHasher(),
+			inputCoins:  inputCoinsSize3,
+			outputCoins: outputCoins,
+			circuit:     circuitKyc,
+			delegate:    delegate,
+		})
 		assert.NoError(t, err)
 		assert.NotNil(t, result)
 	})
@@ -510,4 +603,103 @@ func TestMakeLeafIndexesFromCoinOwners(t *testing.T) {
 	outputCoins[0].Owner = pldtypes.MustParseHexBytes("0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
 	_, err = makeLeafIndexesFromCoinOwners(ctx, inputCoins[0].Owner.String(), outputCoins)
 	assert.ErrorContains(t, err, "PD210037: Failed load owner public key")
+}
+
+// Padded anon transfer witnesses must match zeto-js inflateOwners (duplicate first output owner).
+// KYC without nullifiers is the KYC tokens' transferLocked circuit, which has no UTXO tree inputs: only the proof
+// that the input and output owners are in the identities (KYC) tree is sent, and the UTXO tree is not loaded.
+func TestFormatTransferProvingRequest_KycWithoutNullifiersSendsOnlyKycProof(t *testing.T) {
+	ctx := context.Background()
+	inputCoin, err := makeCoin(merkleUTXOCoinJSON)
+	require.NoError(t, err)
+	outputCoin, err := makeCoin(`{"salt":"0x142fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec","owner":"0x8cdd539f3ed6c283494f47d8481f84308a6d7043087fb6711c9f1df04e2b8025","amount":"0x0f","locked":false}`)
+	require.NoError(t, err)
+	contractAddress, err := pldtypes.ParseEthAddress("0x1234567890123456789012345678901234567890")
+	require.NoError(t, err)
+
+	raw, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: merkleTreeContext{
+			callbacks:            newMerkleNullifierKycCallbacks("coin"),
+			merkleTreeRootSchema: &prototk.StateSchema{Id: "merkle_tree_root"},
+			merkleTreeNodeSchema: &prototk.StateSchema{Id: "merkle_tree_node"},
+			stateQueryContext:    "testContext",
+			tokenName:            constants.TOKEN_ANON_NULLIFIER_KYC,
+			contractAddress:      contractAddress,
+		},
+		hasher:      common.GetHasher(),
+		inputCoins:  []*types.ZetoCoin{inputCoin},
+		outputCoins: []*types.ZetoCoin{outputCoin},
+		circuit:     &zetosignerapi.Circuit{UsesKyc: true, UsesNullifiers: false},
+	})
+	require.NoError(t, err)
+
+	var provingReq corepb.ProvingRequest
+	require.NoError(t, proto.Unmarshal(raw, &provingReq))
+	var extras corepb.ProvingRequestExtras_NullifiersKyc
+	require.NoError(t, proto.Unmarshal(provingReq.Extras, &extras))
+	require.NotNil(t, extras.SmtKycProof)
+	assert.Len(t, extras.SmtKycProof.MerkleProofs, 3, "the input owner and the two (padded) output owners")
+	assert.Nil(t, extras.SmtUtxoProof)
+}
+
+func TestFormatTransferProvingRequest_paddedOutputOwnersMirrorInflateOwners(t *testing.T) {
+	ctx := context.Background()
+	inputCoins := []*types.ZetoCoin{
+		{
+			Salt:   pldtypes.MustParseHexUint256("0x142fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec"),
+			Owner:  pldtypes.MustParseHexBytes("0x8cdd539f3ed6c283494f47d8481f84308a6d7043087fb6711c9f1df04e2b8025"),
+			Amount: pldtypes.MustParseHexUint256("0x64"),
+		},
+	}
+	outputCoins := []*types.ZetoCoin{
+		{
+			Salt:   pldtypes.MustParseHexUint256("0x242fac32983b19d76425cc54dd80e8a198f5d477c6a327cb286eb81a0c2b95ec"),
+			Owner:  pldtypes.MustParseHexBytes("0x9cdd539f3ed6c283494f47d8481f84308a6d7043087fb6711c9f1df04e2b8025"),
+			Amount: pldtypes.MustParseHexUint256("0x01"),
+		},
+	}
+	circuit := &zetosignerapi.Circuit{
+		Name:           "anon",
+		UsesNullifiers: false,
+	}
+	contractAddress, err := pldtypes.ParseEthAddress("0x1234567890123456789012345678901234567890")
+	require.NoError(t, err)
+	merkleTreeRootSchema := &prototk.StateSchema{Id: "merkle_tree_root"}
+	merkleTreeNodeSchema := &prototk.StateSchema{Id: "merkle_tree_node"}
+	cb := &domain.MockDomainCallbacks{}
+
+	raw, err := formatTransferProvingRequest(ctx, &transferProvingRequest{
+		merkleTreeContext: merkleTreeContext{
+			callbacks:            cb,
+			merkleTreeRootSchema: merkleTreeRootSchema,
+			merkleTreeNodeSchema: merkleTreeNodeSchema,
+			stateQueryContext:    "testContext",
+			tokenName:            constants.TOKEN_ANON,
+			contractAddress:      contractAddress,
+		},
+		hasher:      common.GetHasher(),
+		inputCoins:  inputCoins,
+		outputCoins: outputCoins,
+		circuit:     circuit,
+	})
+	require.NoError(t, err)
+	var req corepb.ProvingRequest
+	require.NoError(t, proto.Unmarshal(raw, &req))
+	require.Len(t, req.Common.OutputOwners, 2)
+	assert.Equal(t, req.Common.OutputOwners[0], req.Common.OutputOwners[1])
+}
+
+func TestCoinHashes(t *testing.T) {
+	ctx := t.Context()
+	coin, err := makeCoin(testCoinJSONAmount(false, "0x01"))
+	require.NoError(t, err)
+	expected, err := coin.Hash(ctx)
+	require.NoError(t, err)
+
+	hashes, err := coinHashes(ctx, []*types.ZetoCoin{coin})
+	require.NoError(t, err)
+	assert.Equal(t, []pldtypes.HexUint256{*expected}, hashes)
+
+	_, err = coinHashes(ctx, []*types.ZetoCoin{{Owner: pldtypes.HexBytes{0x01}}})
+	assert.Regexp(t, "PD210047.*PD210001", err)
 }

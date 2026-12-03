@@ -17,6 +17,7 @@ package witness
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"testing"
 
@@ -111,7 +112,7 @@ func TestValidateFungibleWitnessInputs(t *testing.T) {
 				TokenType:        pb.TokenType_fungible,
 				InputCommitments: []string{"1", "2"},
 				InputSalts:       []string{"3", "4"},
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30","0"]}`),
 				OutputOwners:     []string{"owner1", "owner2"},
 			},
 			expectErr: false,
@@ -122,7 +123,7 @@ func TestValidateFungibleWitnessInputs(t *testing.T) {
 				TokenType:        pb.TokenType_fungible,
 				InputCommitments: []string{"1", "2"},
 				InputSalts:       []string{"3"},
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30","0"]}`),
 				OutputOwners:     []string{"owner1", "owner2"},
 			},
 			expectErr:   true,
@@ -134,7 +135,7 @@ func TestValidateFungibleWitnessInputs(t *testing.T) {
 				TokenType:        pb.TokenType_nunFungible,
 				InputCommitments: []string{"1", "2"},
 				InputSalts:       []string{"3", "4"},
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30","0"]}`),
 				OutputOwners:     []string{"owner1", "owner2"},
 			},
 			expectErr:   true,
@@ -158,7 +159,7 @@ func TestValidateFungibleWitnessInputs(t *testing.T) {
 				TokenType:        pb.TokenType_fungible,
 				InputCommitments: []string{"1", "2"},
 				InputSalts:       []string{"3", "4"},
-				TokenSecrets:     []byte(`{"inputValues":[10],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10"],"outputValues":["30","0"]}`),
 				OutputOwners:     []string{"owner1", "owner2"},
 			},
 			expectErr:   true,
@@ -170,7 +171,7 @@ func TestValidateFungibleWitnessInputs(t *testing.T) {
 				TokenType:        pb.TokenType_fungible,
 				InputCommitments: []string{"1", "2"},
 				InputSalts:       []string{"3", "4"},
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30"]}`),
 				OutputOwners:     []string{"owner1", "owner2"},
 			},
 			expectErr:   true,
@@ -333,7 +334,7 @@ func TestBuildFungibleWitnessInputs(t *testing.T) {
 				OutputSalts:      []string{"5", "0"},
 				OutputOwners:     []string{sender, receiver},
 				TokenType:        pb.TokenType_fungible,
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30","0"]}`),
 			},
 			expectErr: false,
 			validateFunc: func(t *testing.T, inputs *FungibleWitnessInputs) {
@@ -353,7 +354,7 @@ func TestBuildFungibleWitnessInputs(t *testing.T) {
 				InputSalts:       []string{"3", "4"},
 				OutputSalts:      []string{"5", "0"},
 				OutputOwners:     []string{"1234", "5678"},
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30","0"]}`),
 			},
 			expectErr:   true,
 			errContains: "PD210037: Failed load owner public key. PD210072: Invalid compressed public key length",
@@ -365,7 +366,7 @@ func TestBuildFungibleWitnessInputs(t *testing.T) {
 				InputSalts:       []string{"3", "4"},
 				OutputSalts:      []string{"0x5", "0x1"},
 				OutputOwners:     []string{sender, receiver},
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30","0"]}`),
 			},
 			expectErr:   true,
 			errContains: "PD210083: Failed to parse output salt",
@@ -377,7 +378,7 @@ func TestBuildFungibleWitnessInputs(t *testing.T) {
 				InputSalts:       []string{"3", "4"},
 				OutputSalts:      []string{"5", "0"},
 				OutputOwners:     []string{sender, receiver},
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30","0"]}`),
 			},
 			expectErr:   true,
 			errContains: "PD210084: Failed to parse input commitment",
@@ -389,7 +390,7 @@ func TestBuildFungibleWitnessInputs(t *testing.T) {
 				InputSalts:       []string{"XYZ", "4"},
 				OutputSalts:      []string{"5", "0"},
 				OutputOwners:     []string{sender, receiver},
-				TokenSecrets:     []byte(`{"inputValues":[10,20],"outputValues":[30,0]}`),
+				TokenSecrets:     []byte(`{"inputValues":["10","20"],"outputValues":["30","0"]}`),
 			},
 			expectErr:   true,
 			errContains: "PD210082: Failed to parse input salt",
@@ -727,6 +728,41 @@ func TestAssembleLockWitnessInputs(t *testing.T) {
 	assert.Equal(t, key.PrivateKeyForZkp, result["ownerPrivateKey"])
 }
 
+func TestAssembleFungibleLockKycWitnessInputs(t *testing.T) {
+	extras := &pb.ProvingRequestExtras_NullifiersKyc{
+		SmtKycProof: &pb.MerkleProofObject{
+			Root: "123456",
+			MerkleProofs: []*pb.MerkleProof{
+				{Nodes: []string{"1", "2", "3"}},
+				{Nodes: []string{"0", "0", "0"}},
+			},
+			Enabled: []bool{true, false},
+		},
+	}
+	inputs := FungibleLockKycWitnessInputs{
+		Extras: extras,
+		FungibleWitnessInputs: FungibleWitnessInputs{
+			CommonWitnessInputs: CommonWitnessInputs{
+				inputCommitments: []*big.Int{big.NewInt(1), big.NewInt(2)},
+				inputSalts:       []*big.Int{big.NewInt(3), big.NewInt(4)},
+			},
+			inputValues:  []*big.Int{big.NewInt(5), big.NewInt(6)},
+			outputValues: []*big.Int{big.NewInt(7), big.NewInt(8)},
+		},
+	}
+	key := core.KeyEntry{PrivateKeyForZkp: big.NewInt(123456789)}
+	ctx := context.Background()
+
+	result, err := inputs.Assemble(ctx, &key)
+	assert.NoError(t, err)
+	assert.Equal(t, inputs.inputCommitments, result["inputCommitments"])
+	assert.Contains(t, result, "identitiesRoot")
+	assert.Contains(t, result, "identitiesMerkleProof")
+	assert.NotContains(t, result, "nullifiers")
+	assert.NotContains(t, result, "utxosRoot")
+	assert.NotContains(t, result, "lockDelegate")
+}
+
 func TestAssembleInputsLock(t *testing.T) {
 	inputs := CommonWitnessInputs{
 		inputCommitments: []*big.Int{big.NewInt(100)},
@@ -1055,4 +1091,91 @@ func TestLockWitnessInputs_EmptyInputs(t *testing.T) {
 	assert.Equal(t, []*big.Int{}, result["values"])
 	assert.Equal(t, []*big.Int{}, result["salts"])
 	assert.Equal(t, key.PrivateKeyForZkp, result["ownerPrivateKey"])
+}
+
+func TestAssembleDepositKycWitnessInputs(t *testing.T) {
+	deposit := DepositWitnessInputs{
+		FungibleWitnessInputs: FungibleWitnessInputs{
+			CommonWitnessInputs: CommonWitnessInputs{
+				outputCommitments:     []*big.Int{big.NewInt(9), big.NewInt(10)},
+				outputSalts:           []*big.Int{big.NewInt(11), big.NewInt(12)},
+				outputOwnerPublicKeys: [][]*big.Int{},
+			},
+			outputValues: []*big.Int{big.NewInt(7), big.NewInt(8)},
+		},
+	}
+	key := core.KeyEntry{PrivateKeyForZkp: big.NewInt(123456789)}
+	ctx := context.Background()
+
+	// the identities root and one proof per output come from the KYC proof of the extras
+	inputs := DepositKycWitnessInputs{
+		DepositWitnessInputs: deposit,
+		Extras: &pb.ProvingRequestExtras_NullifiersKyc{
+			SmtKycProof: &pb.MerkleProofObject{
+				Root: "1234",
+				MerkleProofs: []*pb.MerkleProof{
+					{Nodes: []string{"1", "2"}},
+					{Nodes: []string{"0", "0"}},
+				},
+			},
+		},
+	}
+	result, err := inputs.Assemble(ctx, &key)
+	require.NoError(t, err)
+	assert.Equal(t, deposit.outputCommitments, result["outputCommitments"])
+	assert.Equal(t, deposit.outputValues, result["outputValues"])
+	assert.Equal(t, big.NewInt(0x1234), result["identitiesRoot"])
+	assert.Equal(t, "[[1 2] [0 0]]", fmt.Sprint(result["identitiesMerkleProof"]))
+
+	// the KYC proof is required
+	_, err = (&DepositKycWitnessInputs{DepositWitnessInputs: deposit}).Assemble(ctx, &key)
+	assert.ErrorContains(t, err, "PD210166")
+	_, err = (&DepositKycWitnessInputs{DepositWitnessInputs: deposit, Extras: &pb.ProvingRequestExtras_NullifiersKyc{}}).Assemble(ctx, &key)
+	assert.ErrorContains(t, err, "PD210166")
+
+	// and must decode
+	inputs.Extras.SmtKycProof.Root = "not-hex"
+	_, err = inputs.Assemble(ctx, &key)
+	assert.ErrorContains(t, err, "PD210080")
+}
+
+func TestBuildFungibleWitnessInputsTokenValues(t *testing.T) {
+	ctx := t.Context()
+	alice := common.NewTestKeypair()
+	sender := alice.PublicKey.Compress().String()
+	newReq := func(secrets string) *pb.ProvingRequestCommon {
+		return &pb.ProvingRequestCommon{
+			InputCommitments: []string{"1", "2"},
+			InputSalts:       []string{"3", "4"},
+			OutputSalts:      []string{"5", "0"},
+			OutputOwners:     []string{sender, sender},
+			TokenType:        pb.TokenType_fungible,
+			TokenSecrets:     []byte(secrets),
+		}
+	}
+
+	// values are not limited to 64 bits: 2^100 - 1 is the largest the circuits accept
+	f := FungibleWitnessInputs{}
+	require.NoError(t, f.Build(ctx, newReq(`{"inputValues":["1267650600228229401496703205375","0"],"outputValues":["1267650600228229401496703205375","0"]}`)))
+	assert.Equal(t, "1267650600228229401496703205375", f.inputValues[0].Text(10))
+	assert.Equal(t, "0", f.inputValues[1].Text(10))
+	assert.Equal(t, "1267650600228229401496703205375", f.outputValues[0].Text(10))
+
+	for name, secrets := range map[string]string{
+		"input not a number":  `{"inputValues":["abc","0"],"outputValues":["30","0"]}`,
+		"input empty":         `{"inputValues":["","0"],"outputValues":["30","0"]}`,
+		"input negative":      `{"inputValues":["-1","0"],"outputValues":["30","0"]}`,
+		"input hex":           `{"inputValues":["0x10","0"],"outputValues":["30","0"]}`,
+		"output not a number": `{"inputValues":["10","20"],"outputValues":["1.5","0"]}`,
+		"output negative":     `{"inputValues":["10","20"],"outputValues":["-30","0"]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := FungibleWitnessInputs{}
+			assert.ErrorContains(t, f.Build(ctx, newReq(secrets)), "PD210168")
+		})
+	}
+
+	// the previous encoding (JSON numbers) is rejected rather than misread
+	f = FungibleWitnessInputs{}
+	assert.ErrorContains(t, f.Build(ctx, newReq(`{"inputValues":[10,20],"outputValues":[30,0]}`)), "PD210121")
 }

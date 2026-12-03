@@ -56,6 +56,11 @@ func TestMintValidateParams(t *testing.T) {
 
 	max := big.NewInt(0).Exp(big.NewInt(2), big.NewInt(100), nil).Text(10)
 	_, err = h.ValidateParams(ctx, nil, "{\"mints\":[{\"to\":\"0x1234567890123456789012345678901234567890\",\"amount\":"+max+"}]}")
+	assert.EqualError(t, err, "PD210027: Parameter 'amount' must be in the range (0, 2^100) (index=0)")
+
+	// each amount is in range, but they total 2^100
+	half := big.NewInt(0).Exp(big.NewInt(2), big.NewInt(99), nil).Text(10)
+	_, err = h.ValidateParams(ctx, nil, "{\"mints\":[{\"to\":\"0x1234567890123456789012345678901234567890\",\"amount\":"+half+"},{\"to\":\"0x1234567890123456789012345678901234567890\",\"amount\":"+half+"}]}")
 	assert.EqualError(t, err, "PD210107: Total amount must be in the range (0, 2^100)")
 
 	params, err := h.ValidateParams(ctx, nil, "{\"mints\":[{\"to\":\"0x1234567890123456789012345678901234567890\",\"amount\":10}]}")

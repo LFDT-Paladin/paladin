@@ -55,20 +55,24 @@ type snarkProver struct {
 	workerPerCircuit              int
 	circuitsWorkerIndexChanRWLock sync.RWMutex
 	circuitsWorkerIndexChan       map[string]chan *int
-	circuitLoader                 func(ctx context.Context, circuitID string, config *zetosignerapi.SnarkProverConfig) (witness.Calculator, []byte, error)
+	artifactsPerVariant           bool
+	circuitLoader                 func(ctx context.Context, variantDir string, circuitID string, config *zetosignerapi.SnarkProverConfig) (witness.Calculator, []byte, error)
 	proofGenerator                func(ctx context.Context, witness []byte, provingKey []byte) (*types.ZKProof, error)
 }
 
-func NewSnarkProver(conf *zetosignerapi.SnarkProverConfig) (signerapi.InMemorySigner, error) {
-	return newSnarkProver(conf)
+// NewSnarkProver reads each variant's artifacts from a V<n>/ subdirectory of the configured directories when
+// artifactsPerVariant is set, and directly from the configured directories otherwise.
+func NewSnarkProver(conf *zetosignerapi.SnarkProverConfig, artifactsPerVariant bool) (signerapi.InMemorySigner, error) {
+	return newSnarkProver(conf, artifactsPerVariant)
 }
 
-func newSnarkProver(conf *zetosignerapi.SnarkProverConfig) (*snarkProver, error) {
+func newSnarkProver(conf *zetosignerapi.SnarkProverConfig, artifactsPerVariant bool) (*snarkProver, error) {
 	cacheConfig := pldconf.CacheConfig{
 		Capacity: confutil.P(50),
 	}
 	return &snarkProver{
 		zkpProverConfig:         conf,
+		artifactsPerVariant:     artifactsPerVariant,
 		circuitsCache:           cache.NewCache[string, witness.Calculator](&cacheConfig, &cacheConfig),
 		provingKeysCache:        cache.NewCache[string, []byte](&cacheConfig, &cacheConfig),
 		circuitLoader:           loadCircuit,
@@ -136,16 +140,20 @@ func (sp *snarkProver) Sign(ctx context.Context, algorithm, payloadType string, 
 	// obtain a slot for the proof generation for this specific circuit
 	// check whether this is a controlling channel
 	sp.circuitsWorkerIndexChanRWLock.RLock()
+	// Circuit names are not unique across variants, so every cache and worker-pool key is scoped by the pool's
+	// variant. Without this a V1 pool could be served a V0 proving key that happens to share a name.
+	variant := inputs.Circuit.GetVariant()
 	circuitId := circuit.Name
-	ccChan, chanelFound := sp.circuitsWorkerIndexChan[circuitId]
+	circuitKey := fmt.Sprintf("%s/%s", variantDirName(variant), circuitId)
+	ccChan, chanelFound := sp.circuitsWorkerIndexChan[circuitKey]
 	sp.circuitsWorkerIndexChanRWLock.RUnlock()
 	if !chanelFound {
 		// if not found, obtain the W&R lock and check again before initializing
 		sp.circuitsWorkerIndexChanRWLock.Lock()
-		ccChan, chanelFound = sp.circuitsWorkerIndexChan[circuitId]
+		ccChan, chanelFound = sp.circuitsWorkerIndexChan[circuitKey]
 		if !chanelFound {
 			ccChan = make(chan *int, sp.workerPerCircuit) // init token channel
-			sp.circuitsWorkerIndexChan[circuitId] = ccChan
+			sp.circuitsWorkerIndexChan[circuitKey] = ccChan
 			for i := 0; i < sp.workerPerCircuit; i++ {
 				ccChan <- confutil.P(i) // add all tokens
 			}
@@ -164,7 +172,7 @@ func (sp *snarkProver) Sign(ctx context.Context, algorithm, payloadType string, 
 		return nil, errors.New("context cancelled")
 	}
 
-	workerID := fmt.Sprintf("%s-%d", circuitId, workerIndex)
+	workerID := fmt.Sprintf("%s-%d", circuitKey, workerIndex)
 	// Perform proof generation
 	// Read lock to check the cache
 	sp.proverCacheRWLock.RLock()
@@ -179,9 +187,14 @@ func (sp *snarkProver) Sign(ctx context.Context, algorithm, payloadType string, 
 		if witnessCalculator == nil || provingKey == nil {
 			// the generated WASM instance can only generate one proof at a time, circuitsWorkerIndexChan is used to ensure only 1 proof request
 			// is served per WASM instance at any given time
-			c, p, err := sp.circuitLoader(ctx, circuitId, sp.zkpProverConfig)
+			variantDir := ""
+			if sp.artifactsPerVariant {
+				variantDir = variantDirName(variant)
+			}
+			c, p, err := sp.circuitLoader(ctx, variantDir, circuitId, sp.zkpProverConfig)
 			if err != nil {
-				return nil, err
+				sp.proverCacheRWLock.Unlock()
+				return nil, i18n.WrapError(ctx, err, msgs.MsgErrorLoadCircuit, circuitId, variantDirName(variant))
 			}
 			sp.circuitsCache.Set(workerID, c)
 			sp.provingKeysCache.Set(workerID, p)
@@ -201,7 +214,7 @@ func (sp *snarkProver) Sign(ctx context.Context, algorithm, payloadType string, 
 		return nil, err
 	}
 
-	proofBytes, err := serializeProofResponse(circuit, proof)
+	proofBytes, err := serializeProofResponse(circuit, inputs.Common.TokenType, proof)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +232,7 @@ func getCircuit(inputs *pb.ProvingRequest) *zetosignerapi.Circuit {
 	return ret
 }
 
-func serializeProofResponse(circuit *zetosignerapi.Circuit, proof *types.ZKProof) ([]byte, error) {
+func serializeProofResponse(circuit *zetosignerapi.Circuit, tokenType pb.TokenType, proof *types.ZKProof) ([]byte, error) {
 	snark := pb.SnarkProof{}
 	snark.A = proof.Proof.A
 	snark.B = make([]*pb.B_Item, 0, len(proof.Proof.B))
@@ -231,27 +244,14 @@ func serializeProofResponse(circuit *zetosignerapi.Circuit, proof *types.ZKProof
 	snark.C = proof.Proof.C
 
 	publicInputs := make(map[string]string)
-	if circuit.Type == zetosignerapi.Transfer {
-		if circuit.UsesEncryption {
-			if !IsBatchCircuit(circuit.Name) {
-				publicInputs["ecdhPublicKey"] = strings.Join(proof.PubSignals[0:2], ",")
-				publicInputs["encryptedValues"] = strings.Join(proof.PubSignals[2:10], ",")
-				publicInputs["encryptionNonce"] = proof.PubSignals[14]
-			} else {
-				publicInputs["ecdhPublicKey"] = strings.Join(proof.PubSignals[0:2], ",")
-				publicInputs["encryptedValues"] = strings.Join(proof.PubSignals[2:42], ",")
-				publicInputs["encryptionNonce"] = proof.PubSignals[62]
-			}
-		} else if circuit.UsesNullifiers {
-			if !IsBatchCircuit(circuit.Name) {
-				publicInputs["nullifiers"] = strings.Join(proof.PubSignals[0:2], ",")
-				publicInputs["root"] = proof.PubSignals[2]
-			} else {
-				publicInputs["nullifiers"] = strings.Join(proof.PubSignals[0:10], ",")
-				publicInputs["root"] = proof.PubSignals[10]
-			}
+	switch circuit.Type {
+	case zetosignerapi.Transfer, zetosignerapi.TransferLocked:
+		if tokenType == pb.TokenType_nunFungible {
+			fillNonFungibleTransferPublicInputs(publicInputs, circuit, proof)
+		} else {
+			fillTransferPublicInputs(publicInputs, circuit, proof)
 		}
-	} else if circuit.Type == zetosignerapi.Withdraw {
+	case zetosignerapi.Withdraw:
 		if circuit.UsesNullifiers {
 			if !IsBatchCircuit(circuit.Name) {
 				publicInputs["nullifiers"] = strings.Join(proof.PubSignals[1:3], ",")
@@ -269,6 +269,40 @@ func serializeProofResponse(circuit *zetosignerapi.Circuit, proof *types.ZKProof
 	}
 
 	return proto.Marshal(&res)
+}
+
+// fillNonFungibleTransferPublicInputs extracts the public inputs of a non-fungible transfer circuit. The nullifier
+// circuit (nf_anon_nullifier_transfer) spends a single token, and its public signals are ordered as declared:
+// [nullifier, root, outputCommitment].
+func fillNonFungibleTransferPublicInputs(publicInputs map[string]string, circuit *zetosignerapi.Circuit, proof *types.ZKProof) {
+	if circuit.UsesNullifiers {
+		publicInputs["nullifier"] = proof.PubSignals[0]
+		publicInputs["root"] = proof.PubSignals[1]
+	}
+}
+
+func fillTransferPublicInputs(publicInputs map[string]string, circuit *zetosignerapi.Circuit, proof *types.ZKProof) {
+	if circuit.UsesEncryption {
+		if !IsBatchCircuit(circuit.Name) {
+			publicInputs["ecdhPublicKey"] = strings.Join(proof.PubSignals[0:2], ",")
+			publicInputs["encryptedValues"] = strings.Join(proof.PubSignals[2:10], ",")
+			publicInputs["encryptionNonce"] = proof.PubSignals[14]
+		} else {
+			publicInputs["ecdhPublicKey"] = strings.Join(proof.PubSignals[0:2], ",")
+			publicInputs["encryptedValues"] = strings.Join(proof.PubSignals[2:42], ",")
+			publicInputs["encryptionNonce"] = proof.PubSignals[62]
+		}
+		return
+	}
+	if circuit.UsesNullifiers {
+		if !IsBatchCircuit(circuit.Name) {
+			publicInputs["nullifiers"] = strings.Join(proof.PubSignals[0:2], ",")
+			publicInputs["root"] = proof.PubSignals[2]
+		} else {
+			publicInputs["nullifiers"] = strings.Join(proof.PubSignals[0:10], ",")
+			publicInputs["root"] = proof.PubSignals[10]
+		}
+	}
 }
 
 func calculateWitness(ctx context.Context, circuit *zetosignerapi.Circuit, commonInputs *pb.ProvingRequestCommon, extras interface{}, keyEntry *core.KeyEntry, witnessCalculator witness.Calculator) ([]byte, error) {
@@ -305,56 +339,85 @@ func calculateWitness(ctx context.Context, circuit *zetosignerapi.Circuit, commo
 func newWitnessInputs(tokenType pb.TokenType, circuit *zetosignerapi.Circuit, extras interface{}) (witnessInputs, error) {
 	switch circuit.Type {
 	case zetosignerapi.Deposit:
-		return &wtns.DepositWitnessInputs{}, nil
-	case zetosignerapi.Withdraw:
-		if circuit.UsesNullifiers {
-			nullifierExtras, ok := extras.(*pb.ProvingRequestExtras_Nullifiers)
-			if !ok {
-				return nil, fmt.Errorf("unexpected extras type for anon nullifier circuit")
-			}
-			return &wtns.WithdrawNullifierWitnessInputs{
-				FungibleNullifierWitnessInputs: wtns.FungibleNullifierWitnessInputs{
-					Extras: nullifierExtras,
-				},
-			}, nil
+		if !circuit.UsesKyc {
+			return &wtns.DepositWitnessInputs{}, nil
 		}
-		return &wtns.WithdrawWitnessInputs{}, nil
-	case zetosignerapi.Transfer:
-		if tokenType == pb.TokenType_fungible {
-			if circuit.UsesEncryption {
-				encExtras, ok := extras.(*pb.ProvingRequestExtras_Encryption)
-				if !ok {
-					return nil, fmt.Errorf("unexpected extras type for encryption circuit")
+		kycExtras, err := extrasAs[*pb.ProvingRequestExtras_NullifiersKyc](extras, "deposit kyc")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.DepositKycWitnessInputs{Extras: kycExtras}, nil
+	case zetosignerapi.Withdraw:
+		if !circuit.UsesNullifiers {
+			return &wtns.WithdrawWitnessInputs{}, nil
+		}
+		nullifierExtras, err := extrasAs[*pb.ProvingRequestExtras_Nullifiers](extras, "anon nullifier")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.WithdrawNullifierWitnessInputs{
+			FungibleNullifierWitnessInputs: wtns.FungibleNullifierWitnessInputs{Extras: nullifierExtras},
+		}, nil
+	case zetosignerapi.Transfer, zetosignerapi.TransferLocked:
+		if tokenType != pb.TokenType_fungible {
+			if circuit.UsesNullifiers {
+				nullifierExtras, err := extrasAs[*pb.ProvingRequestExtras_Nullifiers](extras, "non-fungible nullifier")
+				if err != nil {
+					return nil, err
 				}
-				return &wtns.FungibleEncWitnessInputs{Enc: encExtras}, nil
-			} else if circuit.UsesNullifiers {
-				if circuit.UsesKyc {
-					nullifierKycExtras, ok := extras.(*pb.ProvingRequestExtras_NullifiersKyc)
-					if !ok {
-						return nil, fmt.Errorf("unexpected extras type for anon nullifier kyc circuit")
-					}
-					return &wtns.FungibleNullifierKycWitnessInputs{
-						Extras: nullifierKycExtras,
-					}, nil
-				}
-				nullifierExtras, ok := extras.(*pb.ProvingRequestExtras_Nullifiers)
-				if !ok {
-					return nil, fmt.Errorf("unexpected extras type for anon nullifier circuit")
-				}
-				return &wtns.FungibleNullifierWitnessInputs{
-					Extras: nullifierExtras,
-				}, nil
-			} else {
-				return &wtns.FungibleWitnessInputs{}, nil
+				return &wtns.NonFungibleNullifierWitnessInputs{Extras: nullifierExtras}, nil
 			}
-		} else {
 			return &wtns.NonFungibleWitnessInputs{}, nil
 		}
-	case zetosignerapi.TransferLocked:
-		return &wtns.FungibleWitnessInputs{}, nil
+		return newFungibleTransferWitnessInputs(circuit, extras, circuit.Type == zetosignerapi.TransferLocked)
 	}
 
 	return nil, fmt.Errorf("unsupported circuit type %s", circuit.Type)
+}
+
+// newFungibleTransferWitnessInputs selects the witness inputs for a fungible transfer or transferLocked circuit.
+// The two share every variant except one: a transferLocked circuit can use KYC without nullifiers (e.g.
+// anon_nullifier_kyc_transferLocked, where the locked inputs are spent by commitment, not nullifier), which has its own
+// witness inputs.
+func newFungibleTransferWitnessInputs(circuit *zetosignerapi.Circuit, extras interface{}, locked bool) (witnessInputs, error) {
+	switch {
+	case circuit.UsesEncryption:
+		encExtras, err := extrasAs[*pb.ProvingRequestExtras_Encryption](extras, "encryption")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.FungibleEncWitnessInputs{Enc: encExtras}, nil
+	case circuit.UsesNullifiers && circuit.UsesKyc:
+		kycExtras, err := extrasAs[*pb.ProvingRequestExtras_NullifiersKyc](extras, "anon nullifier kyc")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.FungibleNullifierKycWitnessInputs{Extras: kycExtras}, nil
+	case circuit.UsesNullifiers:
+		nullifierExtras, err := extrasAs[*pb.ProvingRequestExtras_Nullifiers](extras, "anon nullifier")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.FungibleNullifierWitnessInputs{Extras: nullifierExtras}, nil
+	case circuit.UsesKyc && locked:
+		kycExtras, err := extrasAs[*pb.ProvingRequestExtras_NullifiersKyc](extras, "anon nullifier kyc transferLocked")
+		if err != nil {
+			return nil, err
+		}
+		return &wtns.FungibleLockKycWitnessInputs{Extras: kycExtras}, nil
+	default:
+		return &wtns.FungibleWitnessInputs{}, nil
+	}
+}
+
+// extrasAs returns the proving request extras as the type the circuit needs.
+func extrasAs[T any](extras interface{}, circuitDescription string) (T, error) {
+	typed, ok := extras.(T)
+	if !ok {
+		var zero T
+		return zero, fmt.Errorf("unexpected extras type for %s circuit", circuitDescription)
+	}
+	return typed, nil
 }
 
 func generateProof(ctx context.Context, wtns, provingKey []byte) (*types.ZKProof, error) {

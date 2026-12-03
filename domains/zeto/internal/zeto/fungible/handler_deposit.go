@@ -28,9 +28,10 @@ import (
 	"github.com/LFDT-Paladin/paladin/domains/zeto/pkg/zetosigner/zetosignerapi"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/domain"
+	"github.com/LFDT-Paladin/paladin/toolkit/pkg/plugintk"
 	pb "github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
-	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"github.com/hyperledger-firefly/signer/pkg/abi"
+	"github.com/hyperledger-labs/zeto/go-sdk/pkg/crypto"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -38,16 +39,20 @@ var _ types.DomainHandler = &depositHandler{}
 
 type depositHandler struct {
 	baseHandler
+	callbacks plugintk.DomainCallbacks
 }
 
-func NewDepositHandler(name string, coinSchema *pb.StateSchema) *depositHandler {
+func NewDepositHandler(name string, callbacks plugintk.DomainCallbacks, coinSchema, merkleTreeRootSchema, merkleTreeNodeSchema *pb.StateSchema) *depositHandler {
 	return &depositHandler{
 		baseHandler: baseHandler{
 			name: name,
 			stateSchemas: &common.StateSchemas{
-				CoinSchema: coinSchema,
+				CoinSchema:           coinSchema,
+				MerkleTreeRootSchema: merkleTreeRootSchema,
+				MerkleTreeNodeSchema: merkleTreeNodeSchema,
 			},
 		},
+		callbacks: callbacks,
 	}
 }
 
@@ -58,6 +63,17 @@ var depositABI = &abi.Entry{
 		{Name: "amount", Type: "uint256"},
 		{Name: "outputs", Type: "uint256[]"},
 		{Name: "proof", Type: "tuple", InternalType: "struct Commonlib.Proof", Components: common.ProofComponents},
+		{Name: "data", Type: "bytes"},
+	},
+}
+
+var depositOnchainPackedABI = &abi.Entry{
+	Type: abi.Function,
+	Name: types.METHOD_DEPOSIT,
+	Inputs: abi.ParameterArray{
+		{Name: "amount", Type: "uint256"},
+		{Name: "outputs", Type: "uint256[]"},
+		{Name: "proof", Type: "bytes"},
 		{Name: "data", Type: "bytes"},
 	},
 }
@@ -102,7 +118,15 @@ func (h *depositHandler) Assemble(ctx context.Context, tx *types.ParsedTransacti
 		return nil, i18n.NewError(ctx, msgs.MsgErrorPrepTxOutputs, err)
 	}
 
-	payloadBytes, err := h.formatProvingRequest(ctx, outputCoins, (*tx.DomainConfig.Circuits)[types.METHOD_DEPOSIT])
+	circuit, err := tx.DomainConfig.Circuit(ctx, types.METHOD_DEPOSIT)
+	if err != nil {
+		return nil, err
+	}
+	extras, err := h.kycExtras(ctx, tx, req, circuit, outputCoins)
+	if err != nil {
+		return nil, err
+	}
+	payloadBytes, err := h.formatProvingRequest(ctx, outputCoins, circuit, extras)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorFormatProvingReq, err)
 	}
@@ -202,13 +226,28 @@ func (h *depositHandler) Prepare(ctx context.Context, tx *types.ParsedTransactio
 		return nil, i18n.NewError(ctx, msgs.MsgErrorEncodeTxData, err)
 	}
 	amount := pldtypes.MustParseHexUint256(*req.DomainData)
-	params := map[string]any{
-		"amount":  amount.Int().Text(10),
-		"outputs": outputs,
-		"proof":   common.EncodeProof(proofRes.Proof),
-		"data":    data,
-	}
 	depositFunction := depositABI
+	var params map[string]any
+	if types.UseZetoOnchainPackedProofCalldata(tx.DomainConfig.Variant) {
+		depositFunction = depositOnchainPackedABI
+		proofBytes, err := common.EncodeZetoOnchainDepositProofBytes(ctx, proofRes.Proof)
+		if err != nil {
+			return nil, i18n.WrapError(ctx, err, msgs.MsgErrorMarshalPrepedParams)
+		}
+		params = map[string]any{
+			"amount":  amount.Int().Text(10),
+			"outputs": outputs,
+			"proof":   pldtypes.HexBytes(proofBytes).HexString0xPrefix(),
+			"data":    data,
+		}
+	} else {
+		params = map[string]any{
+			"amount":  amount.Int().Text(10),
+			"outputs": outputs,
+			"proof":   common.EncodeProof(proofRes.Proof),
+			"data":    data,
+		}
+	}
 	paramsJSON, err := json.Marshal(params)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalPrepedParams, err)
@@ -227,10 +266,32 @@ func (h *depositHandler) Prepare(ctx context.Context, tx *types.ParsedTransactio
 	}, nil
 }
 
-func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins []*types.ZetoCoin, circuit *zetosignerapi.Circuit) ([]byte, error) {
+// kycExtras returns the proving request extras for a KYC token's deposit_kyc circuit: the proof that the owner of
+// each output is in the identities (KYC) tree, which the pool verifies deposits against. Other circuits have none.
+func (h *depositHandler) kycExtras(ctx context.Context, tx *types.ParsedTransaction, req *pb.AssembleTransactionRequest, circuit *zetosignerapi.Circuit, outputCoins []*types.ZetoCoin) ([]byte, error) {
+	if !circuit.UsesKyc {
+		return nil, nil
+	}
+	contractAddress, err := pldtypes.ParseEthAddress(req.Transaction.ContractInfo.ContractAddress)
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorDecodeContractAddress, err)
+	}
+	mtc := newMerkleTreeContext(h.callbacks, h.stateSchemas, tx.DomainConfig.TokenName, req.StateQueryContext, contractAddress)
+	kycProof, err := mtc.smtProofForOutputOwners(ctx, outputCoins, common.GetInputSize(len(outputCoins)))
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorGenerateMTP, err)
+	}
+	extras, err := proto.Marshal(&corepb.ProvingRequestExtras_NullifiersKyc{SmtKycProof: kycProof})
+	if err != nil {
+		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalExtraObj, err)
+	}
+	return extras, nil
+}
+
+func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins []*types.ZetoCoin, circuit *zetosignerapi.Circuit, extras []byte) ([]byte, error) {
 	outputSize := common.GetInputSize(len(outputCoins))
 	outputCommitments := make([]string, outputSize)
-	outputValueInts := make([]uint64, outputSize)
+	outputValues := make([]string, outputSize)
 	outputSalts := make([]string, outputSize)
 	outputOwners := make([]string, outputSize)
 	for i := 0; i < outputSize; i++ {
@@ -240,12 +301,12 @@ func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins [
 			return nil, i18n.NewError(ctx, msgs.MsgErrorHashInputState, err)
 		}
 		outputCommitments[i] = hash.Int().Text(16)
-		outputValueInts[i] = coin.Amount.Int().Uint64()
+		outputValues[i] = coin.Amount.Int().Text(10)
 		outputSalts[i] = coin.Salt.Int().Text(16)
 		outputOwners[i] = coin.Owner.String()
 	}
 
-	tokenSecrets, err := marshalTokenSecrets([]uint64{}, outputValueInts)
+	tokenSecrets, err := marshalTokenSecrets([]string{}, outputValues)
 	if err != nil {
 		return nil, i18n.NewError(ctx, msgs.MsgErrorMarshalValuesFungible, err)
 	}
@@ -259,6 +320,7 @@ func (h *depositHandler) formatProvingRequest(ctx context.Context, outputCoins [
 			TokenSecrets:      tokenSecrets,
 			TokenType:         corepb.TokenType_fungible,
 		},
+		Extras: extras,
 	}
 	return proto.Marshal(payload)
 }
