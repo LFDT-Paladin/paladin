@@ -698,7 +698,7 @@ func TestRemoveSubscriptionPending(t *testing.T) {
 	}
 	s.ctx, s.cancelCtx = context.WithCancel(ctx)
 	rc.pendingSubsByReqID["12345"] = s
-	rc.removeSubscription(s)
+	rc.removeSubscription(s, nil)
 	assert.Empty(t, rc.pendingSubsByReqID)
 }
 
@@ -917,10 +917,10 @@ func TestSubscribeAfterReconnectSnapshotSendsOnce(t *testing.T) {
 	s, errChl, rpcErr := rc.addConfiguredSub(t.Context(), EthSubscribeConfig(), []interface{}{"newHeads"})
 	require.Nil(t, rpcErr)
 	_, snapshot := rc.clearActiveReturnConfiguredSubs()
-	_, rpcErr = s.sendSubscribe(t.Context())
+	_, rpcErr = s.sendSubscribeIfIdle(t.Context())
 	require.Nil(t, rpcErr)
 	for _, rs := range snapshot {
-		_, rpcErr := rs.sendSubscribe(t.Context())
+		_, rpcErr := rs.sendSubscribeIfIdle(t.Context())
 		require.Nil(t, rpcErr)
 	}
 
@@ -949,9 +949,9 @@ func TestReconnectDoesNotResubscribeRemovedSub(t *testing.T) {
 	s, _, rpcErr := rc.addConfiguredSub(t.Context(), EthSubscribeConfig(), []interface{}{"newHeads"})
 	require.Nil(t, rpcErr)
 	_, snapshot := rc.clearActiveReturnConfiguredSubs()
-	rc.removeSubscription(s)
+	rc.removeSubscription(s, nil)
 	for _, rs := range snapshot {
-		_, rpcErr := rs.sendSubscribe(t.Context())
+		_, rpcErr := rs.sendSubscribeIfIdle(t.Context())
 		require.Nil(t, rpcErr)
 	}
 

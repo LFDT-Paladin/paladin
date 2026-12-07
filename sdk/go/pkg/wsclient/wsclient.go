@@ -156,7 +156,7 @@ func (w *wsClient) Connect() error {
 		return err
 	}
 
-	go w.receiveReconnectLoop()
+	go w.connectionLoop()
 
 	return nil
 }
@@ -379,7 +379,7 @@ func (w *wsClient) sendLoop(receiverDone chan struct{}) {
 	}
 }
 
-func (w *wsClient) receiveReconnectLoop() {
+func (w *wsClient) connectionLoop() {
 	l := log.L(w.ctx)
 	defer close(w.receive)
 	for !w.isClosed() {

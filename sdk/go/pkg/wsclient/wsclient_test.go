@@ -321,7 +321,7 @@ func TestWSReconnectFail(t *testing.T) {
 	}
 	close(w.send) // will mean sender exits immediately
 
-	w.receiveReconnectLoop()
+	w.connectionLoop()
 }
 
 func TestWSSendFail(t *testing.T) {
@@ -470,7 +470,7 @@ func TestWSSendLoopExited(t *testing.T) {
 // TestWSAfterConnectSendLoopExitCausesReconnect validates that when sendLoop
 // exits due to a write failure while afterConnect is running, a subsequent
 // Send() call inside afterConnect returns PD021105 immediately, afterConnect
-// can return that error, and receiveReconnectLoop cleans up and reconnects.
+// can return that error, and connectionLoop cleans up and reconnects.
 //
 // The write failure is triggered by closing the client-side wsconn inside
 // afterConnect; a server-side ws.Close() is insufficient because the first

@@ -212,7 +212,7 @@ func (rc *wsRPCClient) waitConnected(ctx context.Context, connected chan struct{
 func (rc *wsRPCClient) Close() {
 	subs, client := rc.markClosed()
 	for _, s := range subs {
-		rc.removeSubscription(s)
+		rc.removeSubscription(s, NewRPCError(s.ctx, RPCCodeInternalError, pldmsgs.MsgRPCClientClosed))
 		s.closeNotifications()
 	}
 	if client != nil {
@@ -228,10 +228,8 @@ func (rc *wsRPCClient) markClosed() ([]*sub, wsclient.WSClient) {
 	}
 	rc.closed = true
 	close(rc.closing)
-	closedErr := NewRPCError(context.Background(), RPCCodeInternalError, pldmsgs.MsgRPCClientClosed)
 	subs := make([]*sub, 0, len(rc.configuredSubs))
 	for _, s := range rc.configuredSubs {
-		s.err = closedErr
 		subs = append(subs, s)
 	}
 	return subs, rc.client
@@ -247,7 +245,7 @@ func (rc *wsRPCClient) handleReconnect(ctx context.Context, w wsclient.WSClient)
 	}
 	for _, s := range subs {
 		log.L(ctx).Infof("Resubscribing %s after WebSocket reconnect", s.localID)
-		_, rpcErr := s.sendSubscribe(ctx)
+		_, rpcErr := s.sendSubscribeIfIdle(ctx)
 		if rpcErr != nil {
 			log.L(ctx).Errorf("Failed to send resubscribe: %s", rpcErr)
 			return rpcErr
@@ -323,9 +321,12 @@ func (rc *wsRPCClient) getActiveSub(subID string) *sub {
 	return rc.activeSubsBySubID[subID]
 }
 
-func (rc *wsRPCClient) removeSubscription(s *sub) string {
+func (rc *wsRPCClient) removeSubscription(s *sub, err ErrorRPC) string {
 	rc.mux.Lock()
 	defer rc.mux.Unlock()
+	if err != nil {
+		s.err = err // set before cancelling, so anything woken by the cancel sees it
+	}
 	// Removes from configured, pending and active lists
 	delete(rc.configuredSubs, s.localID)
 	if s.currentSubID != "" {
@@ -340,14 +341,14 @@ func (rc *wsRPCClient) removeSubscription(s *sub) string {
 	return currentSubID
 }
 
-func (rc *wsRPCClient) addConfiguredSub(ctx context.Context, conf SubscriptionConfig, params []interface{}) (*sub, chan ErrorRPC, ErrorRPC) {
+func (rc *wsRPCClient) addConfiguredSub(ctx context.Context, conf SubscriptionConfig, params []interface{}) (*sub, chan ErrorRPC, error) {
 	rc.mux.Lock()
 	defer rc.mux.Unlock()
 	if rc.closed {
-		return nil, nil, NewRPCError(ctx, RPCCodeInternalError, pldmsgs.MsgRPCClientClosed)
+		return nil, nil, i18n.NewError(ctx, pldmsgs.MsgRPCClientClosed)
 	}
 	if rc.ctx == nil {
-		return nil, nil, NewRPCError(ctx, RPCCodeInternalError, pldmsgs.MsgRPCClientNotConnected)
+		return nil, nil, i18n.NewError(ctx, pldmsgs.MsgRPCClientNotConnected)
 	}
 	s := &sub{
 		SubscriptionConfig: conf,
@@ -361,7 +362,7 @@ func (rc *wsRPCClient) addConfiguredSub(ctx context.Context, conf SubscriptionCo
 	rc.configuredSubs[s.localID] = s
 	rc.notificationMethods[conf.NotificationMethod] = true // trigger notification handling for this method type
 	// need to return newSubResponse because it's a use-once thing (not on reconnect)
-	// and will be nilled out (under lock) when the first creation response comes in
+	// and will be nilled out when the first creation response comes in
 	return s, s.newSubResponse, nil
 }
 
@@ -402,26 +403,26 @@ func (rc *wsRPCClient) removeInflightRequest(reqID string) {
 
 func (rc *wsRPCClient) Subscribe(ctx context.Context, conf SubscriptionConfig, params ...interface{}) (sub Subscription, error ErrorRPC) {
 
-	s, newSubResponse, rpcErr := rc.addConfiguredSub(ctx, conf, params)
-	if rpcErr != nil {
-		return nil, rpcErr
+	s, newSubResponse, err := rc.addConfiguredSub(ctx, conf, params)
+	if err != nil {
+		return nil, WrapRPCError(RPCCodeInternalError, err)
 	}
 
-	reqID, rpcErr := s.sendSubscribe(ctx)
+	reqID, rpcErr := s.sendSubscribeIfIdle(ctx)
 	if rpcErr != nil {
-		rc.removeSubscription(s)
+		rc.removeSubscription(s, nil)
 		return nil, rpcErr
 	}
 
 	select {
 	case rpcErr := <-newSubResponse:
 		if rpcErr != nil {
-			rc.removeSubscription(s)
+			rc.removeSubscription(s, nil)
 			return nil, rpcErr
 		}
 		return s, nil
 	case <-ctx.Done():
-		rc.removeSubscription(s)
+		rc.removeSubscription(s, nil)
 		return nil, NewRPCError(ctx, RPCCodeInternalError, pldmsgs.MsgContextCanceled, reqID)
 	case <-s.ctx.Done():
 		// Removed while waiting for the reply, by Close, a failed delivery, or an unsubscribe from elsewhere
@@ -432,7 +433,7 @@ func (rc *wsRPCClient) Subscribe(ctx context.Context, conf SubscriptionConfig, p
 	}
 }
 
-func (s *sub) sendSubscribe(ctx context.Context) (string, ErrorRPC) {
+func (s *sub) sendSubscribeIfIdle(ctx context.Context) (string, ErrorRPC) {
 	rpcReq, rpcErr := buildRequest(ctx, s.SubscribeMethod, s.params)
 	if rpcErr != nil {
 		return "", rpcErr
@@ -459,7 +460,7 @@ func (s *sub) Notifications() chan RPCSubscriptionNotification {
 }
 
 func (s *sub) Unsubscribe(ctx context.Context) ErrorRPC {
-	currentSubID := s.rc.removeSubscription(s)
+	currentSubID := s.rc.removeSubscription(s, nil)
 	// The subscription is already removed locally, so the channel closes even if the server call fails
 	defer s.closeNotifications()
 	var resultBool bool
@@ -633,10 +634,7 @@ func (rc *wsRPCClient) handleSubscriptionNotification(ctx context.Context, rpcRe
 // Runs on the receive loop, so must not wait for any RPC response
 func (rc *wsRPCClient) failSubscriptionLocked(ctx context.Context, s *sub, rpcErr ErrorRPC) {
 	log.L(ctx).Errorf("%s", rpcErr)
-	currentSubID := rc.removeSubscription(s)
-	rc.mux.Lock()
-	s.err = rpcErr
-	rc.mux.Unlock()
+	currentSubID := rc.removeSubscription(s, rpcErr)
 	s.closeNotificationsLocked()
 	if currentSubID != "" {
 		go rc.unsubscribeFailedSub(ctx, s, currentSubID)
