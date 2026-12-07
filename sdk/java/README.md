@@ -4,18 +4,18 @@ Native Java SDK for [Paladin](https://github.com/LFDT-Paladin/paladin) — enabl
 JVM applications to interact with a Paladin node using a Java native library.
 
 The core models, asynchronous HTTP RPC client, seven RPC namespaces, transaction builder, and
-WebSocket subscriptions are implemented. Domain helpers, test utilities, node integration tests,
+WebSocket subscriptions are implemented. Domain helpers, test utilities, system tests,
 and Maven publishing are still in progress.
 
 ## Modules
 
-| Module             | Description                                      |
-|--------------------|--------------------------------------------------|
+| Module             | Description                                              |
+|--------------------|----------------------------------------------------------|
 | `core`             | Data models, primitives, and subscription batches |
 | `client`           | HTTP RPC, namespace clients, transaction builder, and WebSocket subscriptions |
 | `domains`          | Planned helpers for Noto, Pente, and Zeto        |
 | `testing`          | Planned test utilities                           |
-| `integration-test` | Planned end-to-end tests against a Paladin node  |
+| `system-tests`     | Integration and end-to-end tests against a Paladin node |
 
 ## Waiting for transaction receipts
 
@@ -38,7 +38,7 @@ still finish. Each call to `waitForReceipt()` has an independent timeout and can
 ./gradlew :sdk:java:client:build
 ./gradlew :sdk:java:domains:build
 ./gradlew :sdk:java:testing:build
-./gradlew :sdk:java:integration-test:build
+./gradlew :sdk:java:system-tests:build
 ```
 
 Requires JDK 21+.
@@ -159,16 +159,16 @@ ordinary transaction body builder. Gas, value, and fee setters configure the
 base-ledger submission options. ABI references and dependencies are not supported
 by the privacy-group RPC and are rejected by the builder.
 
-### Live integration test
+### Live system test
 
-The Java SDK integration test exercises this API against a running default
+The Java SDK system test exercises this API against a running default
 three-node installation. It creates a group on nodes 1 and 2, deploys ERC20Simple,
 mints and transfers tokens, checks balances on both members, and verifies that
 node 3 does not receive the group. With JDK 21 and the nodes running, invoke it
 explicitly from the repository root:
 
 ```sh
-./gradlew :sdk:java:integration-test:operatorE2E
+./gradlew :sdk:java:system-tests:operatorE2E
 ```
 
 The task prepares the ERC20Simple artifact and connects to localhost ports
