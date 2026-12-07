@@ -71,10 +71,11 @@ reports connection failures and callback errors.
 
 ### Testing against local nodes
 
-With the operator development cluster running, run the opt-in live test:
+With the operator development cluster running, run the live subscription test with the other
+operator end-to-end tests:
 
 ```bash
-PALADIN_LIVE_TEST=true ./gradlew :sdk:java:client:test --tests '*WebSocketLiveTest' --rerun-tasks
+./gradlew :sdk:java:system-tests:e2eTest --tests 'org.lfdt.paladin.sdk.e2eTest.WebSocketLiveTest'
 ```
 
 The test uses HTTP/WebSocket port pairs `31548/31549`, `31648/31649`, and `31748/31749`.
@@ -83,7 +84,7 @@ listeners, checks typed batches and NACK redelivery, and cuts its own TCP proxy 
 verify automatic resubscription and rejection of stale acknowledgments. It deletes its listeners
 afterward. Where a local privacy group exists, it sends a uniquely tagged test message that remains
 in that group's history; otherwise it checks only message subscription and unsubscription.
-The test is skipped unless `PALADIN_LIVE_TEST=true`.
+`:sdk:java:client:test` does not run it.
 
 ## Code quality
 
