@@ -1,18 +1,6 @@
 // System tests against a real Paladin node.
-// src/test stays the unit-test source set. Live tests live in their own source sets
-// and are not part of test or check.
-
-sourceSets {
-    integrationTest
-    e2eTest
-}
-
-configurations {
-    integrationTestImplementation.extendsFrom testImplementation
-    integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
-    e2eTestImplementation.extendsFrom testImplementation
-    e2eTestRuntimeOnly.extendsFrom testRuntimeOnly
-}
+// Live tests live in src/test so the IDE classpath, which imports that source root,
+// can see them. Tags keep them out of the unit-test run.
 
 dependencies {
     testImplementation project(':sdk:java:client')
@@ -21,17 +9,18 @@ dependencies {
     testImplementation project(':sdk:java:domains')
 }
 
-// Live operator tests run only through the explicit task, never as part of a unit-test build.
 test {
-    useJUnitPlatform { excludeTags 'operator-e2e' }
+    useJUnitPlatform {
+        excludeTags 'operator-e2e', 'integration'
+    }
 }
 
 tasks.register('integrationTest', Test) {
     description = 'Integration tests against a Paladin node. Not part of check.'
     group = 'verification'
-    testClassesDirs = sourceSets.integrationTest.output.classesDirs
-    classpath = sourceSets.integrationTest.runtimeClasspath
-    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'integration' }
     shouldRunAfter test
 }
 
@@ -40,8 +29,8 @@ tasks.register('e2eTest', Test) {
     group = 'verification'
     dependsOn ':operator:copySolidity'
     mustRunAfter ':operator:deploy'
-    testClassesDirs = sourceSets.e2eTest.output.classesDirs
-    classpath = sourceSets.e2eTest.runtimeClasspath
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform { includeTags 'operator-e2e' }
     systemProperty 'paladin.node1', 'http://127.0.0.1:31548'
     systemProperty 'paladin.node2', 'http://127.0.0.1:31648'
