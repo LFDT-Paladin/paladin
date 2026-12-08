@@ -27,15 +27,45 @@ import (
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/log"
 	"github.com/LFDT-Paladin/paladin/config/pkg/confutil"
 	"github.com/LFDT-Paladin/paladin/config/pkg/pldconf"
+	"github.com/LFDT-Paladin/paladin/core/internal/components"
+	"github.com/LFDT-Paladin/paladin/core/internal/metrics"
 	"github.com/LFDT-Paladin/paladin/core/mocks/componentsmocks"
 	"github.com/LFDT-Paladin/paladin/core/pkg/persistence"
 	"github.com/LFDT-Paladin/paladin/core/pkg/persistence/mockpersistence"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldapi"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
+	"github.com/LFDT-Paladin/paladin/toolkit/pkg/cache"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm/clause"
 )
+
+// countingStateCache wraps the validated-state cache so tests can assert hit/miss behavior.
+type countingStateCache struct {
+	cache.Cache[string, *components.StateWithLabels]
+	hits, misses int
+}
+
+func (c *countingStateCache) Get(key string) (*components.StateWithLabels, bool) {
+	v, ok := c.Cache.Get(key)
+	if ok {
+		c.hits++
+	} else {
+		c.misses++
+	}
+	return v, ok
+}
+
+// cacheCounts returns the validated-state cache hit/miss tallies recorded so far.
+func cacheCounts(ss *stateManager) (hits, misses int) {
+	cc := ss.validatedStateCache.(*countingStateCache)
+	return cc.hits, cc.misses
+}
+
+// peekCache inspects the validated-state cache without disturbing the hit/miss tallies.
+func peekCache(ss *stateManager, key string) (*components.StateWithLabels, bool) {
+	return ss.validatedStateCache.(*countingStateCache).Cache.Get(key)
+}
 
 type mockComponents struct {
 	domainManager    *componentsmocks.DomainManager
@@ -53,6 +83,7 @@ func newMockComponents(t *testing.T) *mockComponents {
 	m.allComponents.On("DomainManager").Return(m.domainManager)
 	m.allComponents.On("TxManager").Return(m.txManager)
 	m.allComponents.On("TransportManager").Return(m.transportManager)
+	m.allComponents.On("MetricsManager").Return(metrics.NewMetricsManager(context.Background())).Maybe()
 	return m
 }
 
@@ -66,6 +97,8 @@ func newDBTestStateManager(t *testing.T) (context.Context, *stateManager, *mockC
 	p, pDone, err := persistence.NewUnitTestPersistence(ctx, "statemgr")
 	require.NoError(t, err)
 	ss := NewStateManager(ctx, &pldconf.StateStoreConfig{}, p)
+	ssm := ss.(*stateManager)
+	ssm.validatedStateCache = &countingStateCache{Cache: ssm.validatedStateCache}
 
 	m := newMockComponents(t)
 
@@ -91,6 +124,8 @@ func newDBMockStateManager(t *testing.T) (context.Context, *stateManager, sqlmoc
 	p, err := mockpersistence.NewSQLMockProvider()
 	require.NoError(t, err)
 	ss := NewStateManager(ctx, &pldconf.StateStoreConfig{}, p.P)
+	ssm := ss.(*stateManager)
+	ssm.validatedStateCache = &countingStateCache{Cache: ssm.validatedStateCache}
 
 	m := newMockComponents(t)
 
@@ -144,6 +179,195 @@ func TestGetTransactionStatesUnavailable(t *testing.T) {
 	require.Equal(t, []pldtypes.HexBytes{stateID2}, txStates.Unavailable.Read)
 	require.Equal(t, []pldtypes.HexBytes{stateID3}, txStates.Unavailable.Confirmed)
 	require.Equal(t, []pldtypes.HexBytes{stateID4}, txStates.Unavailable.Info)
+}
+
+func TestGetTransactionStatesAvailable(t *testing.T) {
+
+	ctx, ss, m, done := newDBTestStateManager(t)
+	defer done()
+
+	_ = mockDomain(t, m, "domain1", false)
+	mockStateCallback(m)
+
+	schema, err := newABISchema(ctx, "domain1", testABIParam(t, widgetABI))
+	require.NoError(t, err)
+	err = ss.persistSchemas(ctx, ss.p.NOTX(), []*pldapi.Schema{schema.Schema})
+	require.NoError(t, err)
+
+	contractAddress := pldtypes.RandAddress()
+	widgets := makeWidgets(t, ctx, ss, "domain1", contractAddress, schema.ID(), []string{
+		`{"size": 11111, "color": "red",  "price": 100}`,
+		`{"size": 22222, "color": "red",  "price": 150}`,
+		`{"size": 33333, "color": "blue", "price": 199}`,
+		`{"size": 44444, "color": "pink", "price": 199}`,
+	})
+
+	txID := uuid.New()
+	err = ss.WriteStateFinalizations(ctx, ss.p.NOTX(),
+		[]*pldapi.StateSpendRecord{
+			{DomainName: "domain1", State: widgets[0].ID, Transaction: txID},
+		},
+		[]*pldapi.StateReadRecord{
+			{DomainName: "domain1", State: widgets[1].ID, Transaction: txID},
+		},
+		[]*pldapi.StateConfirmRecord{
+			{DomainName: "domain1", State: widgets[2].ID, Transaction: txID},
+		},
+		[]*pldapi.StateInfoRecord{
+			{DomainName: "domain1", State: widgets[3].ID, Transaction: txID},
+		})
+	require.NoError(t, err)
+
+	txStates, err := ss.GetTransactionStates(ctx, ss.p.NOTX(), txID)
+	require.NoError(t, err)
+	require.Nil(t, txStates.Unavailable)
+	require.Len(t, txStates.Spent, 1)
+	assert.Equal(t, widgets[0].ID, txStates.Spent[0].ID)
+	require.Len(t, txStates.Read, 1)
+	assert.Equal(t, widgets[1].ID, txStates.Read[0].ID)
+	require.Len(t, txStates.Confirmed, 1)
+	assert.Equal(t, widgets[2].ID, txStates.Confirmed[0].ID)
+	require.Len(t, txStates.Info, 1)
+	assert.Equal(t, widgets[3].ID, txStates.Info[0].ID)
+}
+
+func setupWidgetsForTxStates(t *testing.T, count int) (context.Context, *stateManager, []*pldapi.State, func()) {
+	ctx, ss, m, done := newDBTestStateManager(t)
+
+	_ = mockDomain(t, m, "domain1", false)
+	mockStateCallback(m)
+
+	schema, err := newABISchema(ctx, "domain1", testABIParam(t, widgetABI))
+	require.NoError(t, err)
+	err = ss.persistSchemas(ctx, ss.p.NOTX(), []*pldapi.Schema{schema.Schema})
+	require.NoError(t, err)
+
+	widgetJSON := make([]string, count)
+	for i := range widgetJSON {
+		widgetJSON[i] = fmt.Sprintf(`{"size": %d, "color": "red", "price": 100}`, i)
+	}
+	widgets := makeWidgets(t, ctx, ss, "domain1", pldtypes.RandAddress(), schema.ID(), widgetJSON)
+	return ctx, ss, widgets, done
+}
+
+func TestGetTransactionStatesOrdered(t *testing.T) {
+
+	ctx, ss, widgets, done := setupWidgetsForTxStates(t, 7)
+	defer done()
+
+	// One spend is by nullifier, which comes back through a different branch of the query
+	nullifier := pldtypes.HexBytes(pldtypes.RandBytes(32))
+	err := ss.WriteNullifiersForReceivedStates(ctx, ss.p.NOTX(), "domain1", []*pldapi.StateNullifier{
+		{DomainName: "domain1", ID: nullifier, State: widgets[1].ID},
+	})
+	require.NoError(t, err)
+
+	missingRead := pldtypes.HexBytes(pldtypes.RandBytes(32))
+	missingConfirm0 := pldtypes.HexBytes(pldtypes.RandBytes(32))
+	missingConfirm2 := pldtypes.HexBytes(pldtypes.RandBytes(32))
+	missingInfo := pldtypes.HexBytes(pldtypes.RandBytes(32))
+
+	txID := uuid.New()
+	err = ss.WriteStateFinalizations(ctx, ss.p.NOTX(),
+		[]*pldapi.StateSpendRecord{
+			{DomainName: "domain1", State: widgets[0].ID, Transaction: txID, Index: 1},
+			{DomainName: "domain1", State: nullifier, Transaction: txID, Index: 0},
+		},
+		[]*pldapi.StateReadRecord{
+			{DomainName: "domain1", State: missingRead, Transaction: txID, Index: 1},
+			{DomainName: "domain1", State: widgets[2].ID, Transaction: txID, Index: 0},
+		},
+		[]*pldapi.StateConfirmRecord{
+			{DomainName: "domain1", State: missingConfirm2, Transaction: txID, Index: 2},
+			{DomainName: "domain1", State: widgets[3].ID, Transaction: txID, Index: 3},
+			{DomainName: "domain1", State: missingConfirm0, Transaction: txID, Index: 0},
+			{DomainName: "domain1", State: widgets[4].ID, Transaction: txID, Index: 1},
+		},
+		[]*pldapi.StateInfoRecord{
+			{DomainName: "domain1", State: widgets[5].ID, Transaction: txID, Index: 2},
+			{DomainName: "domain1", State: missingInfo, Transaction: txID, Index: 1},
+			{DomainName: "domain1", State: widgets[6].ID, Transaction: txID, Index: 0},
+		})
+	require.NoError(t, err)
+
+	txStates, err := ss.GetTransactionStates(ctx, ss.p.NOTX(), txID)
+	require.NoError(t, err)
+	ids := func(states []*pldapi.StateBase) (ids []pldtypes.HexBytes) {
+		for _, s := range states {
+			ids = append(ids, s.ID)
+		}
+		return ids
+	}
+	assert.Equal(t, []pldtypes.HexBytes{widgets[1].ID, widgets[0].ID}, ids(txStates.Spent))
+	assert.Equal(t, []pldtypes.HexBytes{widgets[2].ID}, ids(txStates.Read))
+	assert.Equal(t, []pldtypes.HexBytes{missingRead}, txStates.Unavailable.Read)
+	assert.Equal(t, []pldtypes.HexBytes{widgets[4].ID, widgets[3].ID}, ids(txStates.Confirmed))
+	assert.Equal(t, []pldtypes.HexBytes{missingConfirm0, missingConfirm2}, txStates.Unavailable.Confirmed)
+	assert.Equal(t, []pldtypes.HexBytes{widgets[6].ID, widgets[5].ID}, ids(txStates.Info))
+	assert.Equal(t, []pldtypes.HexBytes{missingInfo}, txStates.Unavailable.Info)
+}
+
+func TestGetTransactionStatesManifestUnavailable(t *testing.T) {
+
+	ctx, ss, widgets, done := setupWidgetsForTxStates(t, 2)
+	defer done()
+
+	manifest := pldtypes.HexBytes(pldtypes.RandBytes(32))
+	missingInfo := pldtypes.HexBytes(pldtypes.RandBytes(32))
+
+	txID := uuid.New()
+	err := ss.WriteStateFinalizations(ctx, ss.p.NOTX(), nil, nil, nil,
+		[]*pldapi.StateInfoRecord{
+			{DomainName: "domain1", State: widgets[0].ID, Transaction: txID, Index: 2},
+			{DomainName: "domain1", State: missingInfo, Transaction: txID, Index: 3},
+			{DomainName: "domain1", State: widgets[1].ID, Transaction: txID, Index: 1},
+			{DomainName: "domain1", State: manifest, Transaction: txID, Index: 0},
+		})
+	require.NoError(t, err)
+
+	txStates, err := ss.GetTransactionStates(ctx, ss.p.NOTX(), txID)
+	require.NoError(t, err)
+	require.Len(t, txStates.Info, 2)
+	assert.Equal(t, widgets[1].ID, txStates.Info[0].ID)
+	assert.Equal(t, widgets[0].ID, txStates.Info[1].ID)
+	// The missing manifest is the first unavailable info state, even though later info states are available
+	assert.Equal(t, []pldtypes.HexBytes{manifest, missingInfo}, txStates.Unavailable.Info)
+}
+
+func TestGetTransactionStatesUnindexedInfo(t *testing.T) {
+
+	ctx, ss, widgets, done := setupWidgetsForTxStates(t, 1)
+	defer done()
+
+	// Records written before indexes were recorded have none, and are returned in DB order
+	txID := uuid.New()
+	missing := pldtypes.HexBytes(pldtypes.RandBytes(32))
+	for _, stateID := range []pldtypes.HexBytes{missing, widgets[0].ID} {
+		err := ss.p.DB(ctx).Exec(`INSERT INTO state_info_records ("domain_name", "state", "transaction") VALUES (?, ?, ?)`,
+			"domain1", stateID, txID).Error
+		require.NoError(t, err)
+	}
+	txStates, err := ss.GetTransactionStates(ctx, ss.p.NOTX(), txID)
+	require.NoError(t, err)
+	require.Len(t, txStates.Info, 1)
+	assert.Equal(t, widgets[0].ID, txStates.Info[0].ID)
+	assert.Equal(t, []pldtypes.HexBytes{missing}, txStates.Unavailable.Info)
+}
+
+func TestSortRecordsByIndex(t *testing.T) {
+	r := func(idx *int) *transactionStateRecord {
+		return &transactionStateRecord{State: pldtypes.HexBytes(pldtypes.RandBytes(32)), Index: idx}
+	}
+	ordered := []*transactionStateRecord{r(confutil.P(1)), r(confutil.P(0))}
+	expected := []*transactionStateRecord{ordered[1], ordered[0]}
+	sortRecordsByIndex(ordered)
+	assert.Equal(t, expected, ordered)
+
+	// Any record without an index leaves the whole group in the order given
+	mixed := []*transactionStateRecord{r(confutil.P(1)), r(nil), r(confutil.P(0))}
+	expected = []*transactionStateRecord{mixed[0], mixed[1], mixed[2]}
+	sortRecordsByIndex(mixed)
+	assert.Equal(t, expected, mixed)
 }
 
 func TestGetTransactionStatesReadInfoMultiTx(t *testing.T) {
@@ -209,7 +433,7 @@ func TestGetTransactionStatesFail(t *testing.T) {
 func insertTestState(t *testing.T, ss *stateManager, domainName string, id pldtypes.HexBytes) {
 	t.Helper()
 	schemaHash := pldtypes.Bytes32Keccak([]byte("test"))
-	err := ss.p.DB().
+	err := ss.p.DB(context.Background()).
 		Clauses(clause.OnConflict{DoNothing: true}).
 		Create(&pldapi.Schema{
 			ID:         schemaHash,
@@ -217,7 +441,7 @@ func insertTestState(t *testing.T, ss *stateManager, domainName string, id pldty
 			Type:       pldapi.SchemaTypeABI.Enum(),
 		}).Error
 	require.NoError(t, err)
-	err = ss.p.DB().
+	err = ss.p.DB(context.Background()).
 		Table("states").
 		Create(&pldapi.StateBase{
 			ID:         id,
