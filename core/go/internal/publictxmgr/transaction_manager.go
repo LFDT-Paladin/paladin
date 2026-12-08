@@ -257,7 +257,7 @@ func (ptm *pubTxManager) ValidateTransaction(ctx context.Context, dbTX persisten
 	ctx = log.WithComponent(ctx, "publictxnmanager")
 	log.L(ctx).Tracef("ValidateTransaction transaction: %+v", txi)
 
-	// Estimating gas needs a sender, so a transaction may only be validated without one if its gas is already set
+	// Estimating gas needs a sender, so allowUnsetSender can only be used if the transaction's gas is already set
 	if txi.From == nil && (!allowUnsetSender || txi.Gas == nil || *txi.Gas == 0) {
 		return i18n.NewError(ctx, msgs.MsgInvalidTXMissingFromAddr)
 	}

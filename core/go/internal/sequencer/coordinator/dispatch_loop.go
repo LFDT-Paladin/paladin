@@ -160,7 +160,7 @@ func (c *coordinator) dispatchBatch(ctx context.Context, batch []queuedDispatch)
 	// re-writes everything from the in-memory batch, retrying indefinitely with backoff. The batch's
 	// transactions stay dispatched throughout and are persisted when a retry succeeds.
 	err := c.dispatchCommitErrorRetry.Do(ctx, func(_ int) (bool, error) {
-		if err := c.allocateSigningIdentity(dispatchBatch); err != nil {
+		if err := c.allocateCoordinatorSigningIdentity(dispatchBatch); err != nil {
 			return true, err
 		}
 		return true, c.syncPoints.PersistDispatchBatch(ctx, dispatchBatch)
@@ -181,12 +181,12 @@ func (c *coordinator) dispatchBatch(ctx context.Context, batch []queuedDispatch)
 	}
 }
 
-// allocateSigningIdentity gives everything in the batch that was prepared without a signer the coordinator signing
+// allocateCoordinatorSigningIdentity gives everything in the batch that was prepared without a signer the coordinator signing
 // identity current now. The signing identity only rotates while the dispatch loop is stopped, so nonce order on
 // one address follows dispatch order, and a transaction can never be sent from a newer address than a dependency
 // that has not yet confirmed. It runs on the coordinator's context, so stopping the loop cannot fail an attempt
 // part way through, and it is safe to repeat as anything that already has a sender is left as it is.
-func (c *coordinator) allocateSigningIdentity(batch *syncpoints.DispatchBatch) error {
+func (c *coordinator) allocateCoordinatorSigningIdentity(batch *syncpoints.DispatchBatch) error {
 	ctx := c.ctx
 	dbTX := c.components.Persistence().NOTX()
 	var from *pldtypes.EthAddress
