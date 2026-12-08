@@ -9,6 +9,14 @@ dependencies {
     testImplementation project(':sdk:java:domains')
 }
 
+// Contract JSON lives next to the test sources, under resources/abi. Copy it onto the test
+// classpath so CompiledContract.load can read it.
+processTestResources {
+    from('src/test/java') {
+        include '**/*.json'
+    }
+}
+
 test {
     useJUnitPlatform {
         excludeTags 'operator-e2e', 'integration'
@@ -21,6 +29,12 @@ tasks.register('integrationTest', Test) {
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform { includeTags 'integration' }
+    // Operator node 1 by default. Override on the Gradle command line, for example
+    // -Dpaladin.url=http://127.0.0.1:8548 -Dpaladin.nodeName=node1
+    systemProperty 'paladin.url', System.getProperty('paladin.url', 'http://127.0.0.1:31548')
+    systemProperty 'paladin.nodeName', System.getProperty('paladin.nodeName', 'node1')
+    // The live node is external to Gradle's inputs.
+    outputs.upToDateWhen { false }
     shouldRunAfter test
 }
 
