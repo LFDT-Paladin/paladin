@@ -38,7 +38,7 @@ func guard_HasSigner(_ context.Context, txn *coordinatorTransaction) bool {
 // the signing identity nonce will provide ordering guarantees.
 func (t *coordinatorTransaction) updateSigningIdentity(ctx context.Context) {
 	if t.pt.PostAssembly != nil && t.submitterSelection == prototk.ContractConfig_SUBMITTER_COORDINATOR {
-		for _, endorsement := range t.pt.PostAssembly.Endorsements {
+		for _, endorsement := range t.pt.PostAssembly.CollectedEndorsements {
 			for _, constraint := range endorsement.Constraints {
 				if constraint == prototk.AttestationResult_ENDORSER_MUST_SUBMIT {
 					t.pt.Signer = endorsement.Verifier.Lookup
@@ -84,23 +84,7 @@ func (t *coordinatorTransaction) hasDependenciesNotReady(ctx context.Context) bo
 	return false
 }
 
-func (t *coordinatorTransaction) traceDispatch(ctx context.Context) {
-	// Log transaction signatures
-	for _, signature := range t.pt.PostAssembly.Signatures {
-		log.L(ctx).Tracef("Transaction %s has signature %+v", t.pt.ID.String(), signature)
-	}
-
-	// Log transaction endorsements
-	for _, endorsement := range t.pt.PostAssembly.Endorsements {
-		log.L(ctx).Tracef("Transaction %s has endorsement %+v", t.pt.ID.String(), endorsement)
-	}
-}
-
 func (t *coordinatorTransaction) notifyDependentsOfReadiness(ctx context.Context) error {
-	if log.IsTraceEnabled() {
-		t.traceDispatch(ctx)
-	}
-
 	//this function is called when the transaction enters the ready for dispatch state
 	// and we have a duty to inform all the transactions that are dependent on us that we are ready in case they are otherwise ready and are blocked waiting for us
 	for _, dependentId := range append(t.grapher.GetDependents(ctx, t.pt.ID), t.dependencyTracker.GetChainedDeps().GetDependents(ctx, t.pt.ID)...) {
