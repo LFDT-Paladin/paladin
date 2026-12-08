@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/log"
@@ -545,25 +546,6 @@ func validator_TransactionStateTransitionTo(states ...transaction.State) statema
 	}
 }
 
-// postAssemblyStates are the states in which a transaction holds assembled outputs that are not yet confirmed.
-var postAssemblyStates = []transaction.State{
-	transaction.State_Signing,
-	transaction.State_Endorsement_Gathering,
-	transaction.State_Blocked,
-	transaction.State_Confirming_Dispatchable,
-	transaction.State_Preparing,
-	transaction.State_Ready_For_Dispatch,
-	transaction.State_Dispatched,
-}
-
-// A transaction's assembled outputs are discarded whenever it leaves the post-assembly states for any state
-// other than State_Confirmed.
-var validator_AssembledOutputsDiscarded = statemachine.ValidatorAnd(
-	validator_TransactionStateTransitionFrom(postAssemblyStates...),
-	statemachine.ValidatorNot(validator_TransactionStateTransitionTo(postAssemblyStates...)),
-	statemachine.ValidatorNot(validator_TransactionStateTransitionTo(transaction.State_Confirmed)),
-)
-
 func action_CleanUpTransactionsNotYetDispatched(ctx context.Context, c *coordinator, _ common.Event) error {
 	txns := c.getTransactionsNotInStates(ctx, []transaction.State{
 		transaction.State_Dispatched,
@@ -605,7 +587,12 @@ func (c *coordinator) cleanUpTransaction(ctx context.Context, txID uuid.UUID) {
 		// this is a no-op if the transaction is not in the pool
 		c.removeTransactionFromPool(txn)
 		c.metrics.DecCoordinatingTransactions()
-		c.grapher.ForgetTransactionAndLocks(ctx, txID)
+		if c.grapher.ForgetTransactionAndLocks(ctx, txID) {
+			c.queueEventInternal(ctx, &common.GrapherLocksResetEvent{
+				BaseEvent:     common.BaseEvent{EventTime: time.Now()},
+				TransactionID: txID,
+			})
+		}
 		c.dependencyTracker.Delete(ctx, txID)
 		log.L(ctx).Debugf("transaction %s cleaned up", txID.String())
 	}

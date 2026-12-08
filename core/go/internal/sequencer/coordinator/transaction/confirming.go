@@ -265,7 +265,7 @@ func action_FinalizeOnChainedDependencyFailure(ctx context.Context, t *coordinat
 
 func action_RevertTransactionInGrapher(ctx context.Context, t *coordinatorTransaction, _ common.Event) error {
 	log.L(ctx).Debugf("releasing transaction locks for %s (revert/failure path)", t.pt.ID.String())
-	t.grapher.ForgetTransactionAndLocks(ctx, t.pt.ID)
+	t.resetGrapherLocks(ctx)
 	return nil
 }
 

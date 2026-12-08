@@ -26,6 +26,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/statemachine"
 	"github.com/LFDT-Paladin/paladin/core/mocks/componentsmocks"
 	"github.com/LFDT-Paladin/paladin/core/mocks/coordinatortransactionmocks"
+	"github.com/LFDT-Paladin/paladin/core/mocks/graphermocks"
 	engineProto "github.com/LFDT-Paladin/paladin/core/pkg/proto/engine"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
@@ -1654,14 +1655,30 @@ func TestCoordinator_WhenActive_TransactionsDelegated_BlockHeightToleranceExceed
 	assert.Equal(t, State_Active, c.GetCurrentState())
 }
 
-func TestCoordinator_WhenActive_TransactionStateTransition_DispatchedToPooled_WithAssembling_CancelsAssembling(t *testing.T) {
+func TestCoordinator_WhenActive_GrapherLocksReset_WithAssembling_CancelsAssembling(t *testing.T) {
 	ctx := t.Context()
 	txAssembling := coordinatortransactionmocks.NewCoordinatorTransaction(t)
 	txAssemblingID := uuid.New()
 	txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
 	txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
-	// action_cancelCurrentlyAssemblingTransaction sends AssembleCancelledEvent to the assembling tx.
 	txAssembling.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.AssembleCancelledEvent")).Return(nil).Once()
+
+	c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
+		NodeName("node1").
+		CurrentActiveCoordinator("node1").
+		Transactions(txAssembling).
+		AssemblingTransaction(txAssemblingID).
+		Build()
+	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.GrapherLocksResetEvent{TransactionID: uuid.New()}))
+	assert.Equal(t, State_Active, c.GetCurrentState())
+}
+
+func TestCoordinator_WhenActive_TransactionStateTransition_DispatchedToPooled_DoesNotCancelAssembling(t *testing.T) {
+	ctx := t.Context()
+	txAssembling := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txAssemblingID := uuid.New()
+	txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
+	txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
 
 	txDispatched, txDispatchedID := newDispatchedTxMock(t)
 	c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
@@ -1675,85 +1692,68 @@ func TestCoordinator_WhenActive_TransactionStateTransition_DispatchedToPooled_Wi
 		FromState:     transaction.State_Dispatched,
 		ToState:       transaction.State_Pooled,
 	}))
-	// action_cancelCurrentlyAssemblingTransaction fired — testify verifies the .Once() expectation.
-	// action_SelectTransaction is suppressed because guard_HasTransactionAssembling was still true.
-	assert.Equal(t, State_Active, c.GetCurrentState())
+	assert.True(t, c.assemblyInFlight)
+	assert.Equal(t, txAssemblingID, c.assemblingTxID)
 }
 
-var outputDiscardingStates = []transaction.State{
-	transaction.State_Pooled,
-	transaction.State_PreAssembly_Blocked,
-	transaction.State_Reverted,
-	transaction.State_Evicted,
-	transaction.State_Final,
+func TestCoordinator_WhenActive_TransactionStateTransition_ToFinal_CleanUpResetsGrapherLocks_CancelsAssembling(t *testing.T) {
+	ctx := t.Context()
+	txAssembling := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txAssemblingID := uuid.New()
+	txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
+	txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
+	txAssembling.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.AssembleCancelledEvent")).Return(nil).Once()
+
+	txFinal := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txFinalID := uuid.New()
+	txFinal.EXPECT().GetID().Return(txFinalID).Maybe()
+	mockGrapher := graphermocks.NewGrapher(t)
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txFinalID).Return(true).Once()
+
+	c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
+		NodeName("node1").
+		CurrentActiveCoordinator("node1").
+		Grapher(mockGrapher).
+		Transactions(txAssembling, txFinal).
+		AssemblingTransaction(txAssemblingID).
+		Build()
+	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.TransactionStateTransitionEvent[transaction.State]{
+		TransactionID: txFinalID,
+		FromState:     transaction.State_Confirming_Dispatchable,
+		ToState:       transaction.State_Final,
+	}))
+	require.NoError(t, c.stateMachineEventLoop.DrainPendingEvents(ctx))
+	assert.NotContains(t, c.transactionsByID, txFinalID)
 }
 
-func TestCoordinator_WhenActive_TransactionStateTransition_AssembledOutputsDiscarded_CancelsAssembling(t *testing.T) {
-	for _, from := range postAssemblyStates {
-		for _, to := range outputDiscardingStates {
-			t.Run(from.String()+"_to_"+to.String(), func(t *testing.T) {
-				txAssembling := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-				txAssemblingID := uuid.New()
-				txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
-				txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
-				txAssembling.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.AssembleCancelledEvent")).Return(nil).Once()
+func TestCoordinator_WhenActive_TransactionStateTransition_ToFinal_CleanUpWithoutGrapherLocksReset_DoesNotCancelAssembling(t *testing.T) {
+	ctx := t.Context()
+	txAssembling := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txAssemblingID := uuid.New()
+	txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
+	txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
 
-				c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
-					NodeName("node1").
-					CurrentActiveCoordinator("node1").
-					Transactions(txAssembling).
-					AssemblingTransaction(txAssemblingID).
-					Build()
-				require.NoError(t, c.stateMachineEventLoop.ProcessEvent(t.Context(), &common.TransactionStateTransitionEvent[transaction.State]{
-					TransactionID: uuid.New(),
-					FromState:     from,
-					ToState:       to,
-				}))
-				assert.Equal(t, State_Active, c.GetCurrentState())
-			})
-		}
-	}
-}
+	txFinal := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txFinalID := uuid.New()
+	txFinal.EXPECT().GetID().Return(txFinalID).Maybe()
+	mockGrapher := graphermocks.NewGrapher(t)
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txFinalID).Return(false).Once()
 
-func TestCoordinator_WhenActive_TransactionStateTransition_NoAssembledOutputsDiscarded_DoesNotCancelAssembling(t *testing.T) {
-	type transition struct{ from, to transaction.State }
-	var transitions []transition
-	for _, from := range []transaction.State{transaction.State_Pooled, transaction.State_PreAssembly_Blocked} {
-		for _, to := range outputDiscardingStates {
-			if from != to {
-				transitions = append(transitions, transition{from, to})
-			}
-		}
-	}
-	for _, from := range postAssemblyStates {
-		for _, to := range append([]transaction.State{transaction.State_Confirmed}, postAssemblyStates...) {
-			if from != to {
-				transitions = append(transitions, transition{from, to})
-			}
-		}
-	}
-	for _, tr := range transitions {
-		t.Run(tr.from.String()+"_to_"+tr.to.String(), func(t *testing.T) {
-			txAssembling := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-			txAssemblingID := uuid.New()
-			txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
-			txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
-
-			c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
-				NodeName("node1").
-				CurrentActiveCoordinator("node1").
-				Transactions(txAssembling).
-				AssemblingTransaction(txAssemblingID).
-				Build()
-			require.NoError(t, c.stateMachineEventLoop.ProcessEvent(t.Context(), &common.TransactionStateTransitionEvent[transaction.State]{
-				TransactionID: uuid.New(),
-				FromState:     tr.from,
-				ToState:       tr.to,
-			}))
-			assert.True(t, c.assemblyInFlight)
-			assert.Equal(t, txAssemblingID, c.assemblingTxID)
-		})
-	}
+	c, _ := NewCoordinatorBuilderForTesting(t, State_Active).
+		NodeName("node1").
+		CurrentActiveCoordinator("node1").
+		Grapher(mockGrapher).
+		Transactions(txAssembling, txFinal).
+		AssemblingTransaction(txAssemblingID).
+		Build()
+	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.TransactionStateTransitionEvent[transaction.State]{
+		TransactionID: txFinalID,
+		FromState:     transaction.State_Confirmed,
+		ToState:       transaction.State_Final,
+	}))
+	require.NoError(t, c.stateMachineEventLoop.DrainPendingEvents(ctx))
+	assert.True(t, c.assemblyInFlight)
+	assert.Equal(t, txAssemblingID, c.assemblingTxID)
 }
 
 func TestCoordinator_WhenActive_TransactionStateTransition_ToPooled_SelectsPooledTransaction(t *testing.T) {
@@ -2270,7 +2270,6 @@ func TestCoordinator_WhenActiveFLush_TransactionStateTransition_DispatchedToPool
 	txAssemblingID := uuid.New()
 	txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
 	txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
-	txAssembling.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.AssembleCancelledEvent")).Return(nil).Once()
 
 	txDispatched1, txDispatched1ID := newDispatchedTxMock(t)
 	txDispatched2, _ := newDispatchedTxMock(t)
@@ -2289,32 +2288,23 @@ func TestCoordinator_WhenActiveFLush_TransactionStateTransition_DispatchedToPool
 	assert.Equal(t, State_Active_Flush, c.GetCurrentState())
 }
 
-func TestCoordinator_WhenActiveFLush_TransactionStateTransition_AssembledOutputsDiscarded_CancelsAssembling(t *testing.T) {
-	for _, from := range postAssemblyStates {
-		for _, to := range outputDiscardingStates {
-			t.Run(from.String()+"_to_"+to.String(), func(t *testing.T) {
-				txAssembling := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-				txAssemblingID := uuid.New()
-				txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
-				txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
-				txAssembling.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.AssembleCancelledEvent")).Return(nil).Once()
+func TestCoordinator_WhenActiveFLush_GrapherLocksReset_WithAssembling_CancelsAssembling(t *testing.T) {
+	ctx := t.Context()
+	txAssembling := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txAssemblingID := uuid.New()
+	txAssembling.EXPECT().GetID().Return(txAssemblingID).Maybe()
+	txAssembling.EXPECT().GetCurrentState().Return(transaction.State_Assembling).Maybe()
+	txAssembling.EXPECT().HandleEvent(mock.Anything, mock.AnythingOfType("*transaction.AssembleCancelledEvent")).Return(nil).Once()
 
-				txDispatched, _ := newDispatchedTxMock(t)
-				c, _ := NewCoordinatorBuilderForTesting(t, State_Active_Flush).
-					NodeName("node1").
-					CurrentActiveCoordinator("node1").
-					Transactions(txAssembling, txDispatched).
-					AssemblingTransaction(txAssemblingID).
-					Build()
-				require.NoError(t, c.stateMachineEventLoop.ProcessEvent(t.Context(), &common.TransactionStateTransitionEvent[transaction.State]{
-					TransactionID: uuid.New(),
-					FromState:     from,
-					ToState:       to,
-				}))
-				assert.Equal(t, State_Active_Flush, c.GetCurrentState())
-			})
-		}
-	}
+	txDispatched, _ := newDispatchedTxMock(t)
+	c, _ := NewCoordinatorBuilderForTesting(t, State_Active_Flush).
+		NodeName("node1").
+		CurrentActiveCoordinator("node1").
+		Transactions(txAssembling, txDispatched).
+		AssemblingTransaction(txAssemblingID).
+		Build()
+	require.NoError(t, c.stateMachineEventLoop.ProcessEvent(ctx, &common.GrapherLocksResetEvent{TransactionID: uuid.New()}))
+	assert.Equal(t, State_Active_Flush, c.GetCurrentState())
 }
 
 func TestCoordinator_WhenActiveFLush_TransactionStateTransition_ToEvicted_CleansUpAndStaysActiveFLush(t *testing.T) {

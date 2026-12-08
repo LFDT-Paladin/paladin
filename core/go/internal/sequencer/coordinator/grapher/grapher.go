@@ -63,8 +63,8 @@ type Grapher interface {
 	// the states available to the node and the IDs of every spend-locked state.
 	SnapshotView(ctx context.Context, node string) (candidates []*prototk.SnapshotState, spentStateIDs []pldtypes.HexBytes)
 	// ForgetTransactionAndLocks fully removes a transaction and all its locks. Used for failure/reset paths (revert, repool, eviction).
-	// No-op if the transaction is not known (e.g. already confirmed).
-	ForgetTransactionAndLocks(ctx context.Context, transactionID uuid.UUID)
+	// No-op if the transaction is not known (e.g. already confirmed). Returns true if any create locks were removed.
+	ForgetTransactionAndLocks(ctx context.Context, transactionID uuid.UUID) bool
 	// ForgetTransaction removes the transaction from the grapher's dependency tracking and minter index,
 	// and stamps confirmedAtBlock on its locks, clearing the transaction reference.
 	ForgetTransaction(ctx context.Context, transactionID uuid.UUID, confirmedAtBlock uint64)
@@ -151,18 +151,19 @@ func (g *grapher) AddMinter(ctx context.Context, states []*prototk.EndorsableSta
 // ForgetTransactionAndLocks fully removes a transaction and all its locks from the grapher.
 // Used for failure/reset paths: revert, repool, eviction.
 // No-op if the transaction is not known (e.g. already confirmed).
-func (g *grapher) ForgetTransactionAndLocks(ctx context.Context, transactionID uuid.UUID) {
+func (g *grapher) ForgetTransactionAndLocks(ctx context.Context, transactionID uuid.UUID) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	if _, ok := g.transactionByID[transactionID]; !ok {
-		return
+		return false
 	}
 
 	g.dependencyChain.Delete(ctx, transactionID)
 	g.forgetTxMints(transactionID)
-	g.forgetTxLocks(transactionID)
+	createLocksRemoved := g.forgetTxLocks(transactionID)
 	delete(g.transactionByID, transactionID)
+	return createLocksRemoved
 }
 
 // ForgetTransaction removes the transaction from all in-flight tracking (dependency chain,
@@ -320,12 +321,13 @@ func (g *grapher) forgetTxMints(transactionID uuid.UUID) {
 // forgetTxLocks removes all locks owned by a transaction from all lock indexes.
 // Removing a create lock cascades to delete the corresponding private state data
 // from the statevisibilitytracker store — the create lock governs the state's lifetime in the grapher.
-// Caller must hold g.mu write lock.
-func (g *grapher) forgetTxLocks(transactionID uuid.UUID) {
+// Caller must hold g.mu write lock. Returns true if any create locks were removed.
+func (g *grapher) forgetTxLocks(transactionID uuid.UUID) (createLocksRemoved bool) {
 	for _, lock := range g.locksByTransaction[transactionID] {
 		stateID := lock.GetStateId()
 		switch lock.GetType() {
 		case prototk.SnapshotStateLock_CREATE:
+			createLocksRemoved = true
 			delete(g.createLocksByStateID, stateID)
 			g.stateVisibilityTracker.Delete(stateID)
 		case prototk.SnapshotStateLock_SPEND:
@@ -335,6 +337,7 @@ func (g *grapher) forgetTxLocks(transactionID uuid.UUID) {
 		}
 	}
 	delete(g.locksByTransaction, transactionID)
+	return createLocksRemoved
 }
 
 // Get transactions we are dependent on

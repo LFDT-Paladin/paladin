@@ -580,7 +580,7 @@ func TestCoordinatorTransaction_Assembling_ToPooled_OnStateTimeout_IfStateTimeou
 		Grapher(mockGrapher).
 		StateTimeout(1).
 		Build()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	err := txn.HandleEvent(ctx, &StateTimeoutIntervalEvent{
 		BaseCoordinatorEvent: BaseCoordinatorEvent{
@@ -629,7 +629,7 @@ func TestCoordinatorTransaction_Assembling_ToReverted_OnAssembleRevertResponse(t
 	txn, mocks := txnBuilder.Build()
 
 	mocks.SyncPoints.On("QueueTransactionFinalize", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	err := txn.HandleEvent(ctx, txnBuilder.BuildAssembleRevertEvent())
 	require.NoError(t, err)
@@ -803,7 +803,7 @@ func TestCoordinatorTransaction_Assembling_ToPooled_OnAssembleRequestRejected_Bl
 	txn, _ := NewTransactionBuilderForTesting(t, State_Assembling).
 		Grapher(mockGrapher).
 		Build()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	err := txn.HandleEvent(ctx, &AssembleRequestRejectedEvent{
 		BaseCoordinatorEvent:   BaseCoordinatorEvent{TransactionID: txn.GetID()},
@@ -824,7 +824,7 @@ func TestCoordinatorTransaction_Assembling_ToPooled_OnAssembleRequestRejected_Pr
 	txn, _ := NewTransactionBuilderForTesting(t, State_Assembling).
 		Grapher(mockGrapher).
 		Build()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	err := txn.HandleEvent(ctx, &AssembleRequestRejectedEvent{
 		BaseCoordinatorEvent:   BaseCoordinatorEvent{TransactionID: txn.GetID()},
@@ -953,7 +953,7 @@ func TestCoordinatorTransaction_Endorsement_Gathering_ToReverted_OnEndorseRevert
 		EndorseTolerance(0)
 
 	txn, mocks := builder.Build()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	var finalized *syncpoints.TransactionFinalizeRequest
 	mocks.SyncPoints.EXPECT().QueueTransactionFinalize(
@@ -1014,7 +1014,7 @@ func TestCoordinatorTransaction_Endorsement_Gathering_ToPooled_OnEndorseRevert_M
 	// party1's earlier failure was an error, so it counts towards failures but not reverts.
 	txn.endorseFailureCountByRequirement = map[string]int{"endorse-multisig": 1}
 
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	event := &EndorseRevertEvent{
 		BaseCoordinatorEvent:   BaseCoordinatorEvent{TransactionID: txn.pt.ID},
@@ -1061,7 +1061,7 @@ func TestCoordinatorTransaction_Endorsement_Gathering_ToReverted_OnEndorseRevert
 	txn.endorseRevertCountByRequirement = map[string]int{"endorse-multisig": 1}
 	txn.endorseRevertReasons = []string{"[" + party1 + "] first reason"}
 
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	var finalized *syncpoints.TransactionFinalizeRequest
 	mocks.SyncPoints.EXPECT().QueueTransactionFinalize(
@@ -1137,7 +1137,7 @@ func TestCoordinatorTransaction_Endorsement_Gathering_ToPooled_OnEndorseError_To
 		EndorseTolerance(0)
 
 	txn, _ := builder.Build()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	err := txn.HandleEvent(ctx, builder.BuildEndorseErrorEvent())
 	require.NoError(t, err)
@@ -1221,7 +1221,7 @@ func TestCoordinatorTransaction_Endorsement_Gathering_ToPooled_OnEndorseError_To
 	// Reflect that party1 already failed (first failure, within tolerance=1).
 	txn.endorseFailureCountByRequirement = map[string]int{"endorse-multisig": 1}
 
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	event := &EndorseErrorEvent{
 		BaseCoordinatorEvent:   BaseCoordinatorEvent{TransactionID: txn.pt.ID},
@@ -1245,7 +1245,7 @@ func TestCoordinatorTransaction_Endorsement_Gathering_ToPooled_OnEndorseRequestR
 		EndorseTolerance(0)
 
 	txn, _ := builder.Build()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	err := txn.HandleEvent(ctx, builder.BuildEndorseRequestRejectedEvent())
 	require.NoError(t, err)
@@ -1822,7 +1822,7 @@ func TestCoordinatorTransaction_Dispatched_ToPooled_OnConfirmedRevert_IfRetryabl
 		BaseLedgerRevertRetryThreshold(3).
 		Build()
 	mocks.DomainAPI.EXPECT().IsBaseLedgerRevertRetryable(mock.Anything, []byte(revertReason)).Return(true, "", nil)
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 
 	err := txn.HandleEvent(ctx, &ConfirmedRevertedEvent{
 		BaseCoordinatorEvent: BaseCoordinatorEvent{
@@ -1843,7 +1843,7 @@ func TestCoordinatorTransaction_Dispatched_ToReverted_OnConfirmedRevert_IfNonRet
 		Grapher(mockGrapher).
 		Build()
 	mocks.DomainAPI.EXPECT().IsBaseLedgerRevertRetryable(mock.Anything, []byte(revertReason)).Return(false, "decoded error", nil)
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 	mocks.SyncPoints.EXPECT().QueueTransactionFinalize(
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything,
 	).Return()
@@ -1869,7 +1869,7 @@ func TestCoordinatorTransaction_Dispatched_ToReverted_OnConfirmedRevert_IfThresh
 		RevertCount(1).
 		Build()
 	mocks.DomainAPI.EXPECT().IsBaseLedgerRevertRetryable(mock.Anything, []byte(revertReason)).Return(true, "", nil)
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID())
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.GetID()).Return(false)
 	mocks.SyncPoints.EXPECT().QueueTransactionFinalize(
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything,
 	).Return()

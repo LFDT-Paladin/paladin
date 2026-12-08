@@ -21,6 +21,7 @@ import (
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
 	"github.com/LFDT-Paladin/paladin/core/internal/msgs"
+	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/common"
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/coordinator/dependencytracker"
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/syncpoints"
 	"github.com/LFDT-Paladin/paladin/core/mocks/graphermocks"
@@ -307,7 +308,7 @@ func Test_ConfirmedRevert_StateDispatched_RetryableRevert_TransitionsToPooled(t 
 		BaseLedgerRevertRetryThreshold(3).
 		Build()
 	mocks.DomainAPI.EXPECT().IsBaseLedgerRevertRetryable(mock.Anything, []byte(revertReason)).Return(true, "", nil)
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID)
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false)
 	nonce := pldtypes.HexUint64(88)
 	event := &ConfirmedRevertedEvent{
 		BaseCoordinatorEvent: BaseCoordinatorEvent{
@@ -330,7 +331,7 @@ func Test_ConfirmedRevert_StateDispatched_NonRetryable_TransitionsToReverted(t *
 		Grapher(mockGrapher).
 		Build()
 	mocks.DomainAPI.EXPECT().IsBaseLedgerRevertRetryable(mock.Anything, []byte(revertReason)).Return(false, "decoded error", nil)
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID)
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false)
 	mocks.SyncPoints.EXPECT().QueueTransactionFinalize(
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything,
 	).Return()
@@ -359,7 +360,7 @@ func Test_ConfirmedRevert_StateDispatched_RetryableRevert_ExceedsThreshold_Trans
 		RevertCount(1).
 		Build()
 	mocks.DomainAPI.EXPECT().IsBaseLedgerRevertRetryable(mock.Anything, []byte(revertReason)).Return(true, "", nil)
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID)
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false)
 	mocks.SyncPoints.EXPECT().QueueTransactionFinalize(
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything,
 	).Return()
@@ -696,7 +697,7 @@ func Test_action_NotifyDependantsOfRevertedConfirmation_SendsRevertedEvent(t *te
 	// State_PreAssembly_Blocked via action_NotifyDependentsOfReset, which calls ForgetTransactionAndLocks for dependentTx.
 	// The main txn's own ForgetTransactionAndLocks is NOT called here — that is action_RevertTransactionInGrapher's
 	// responsibility, which runs before this action in the state machine.
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, dependentTx.pt.ID)
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, dependentTx.pt.ID).Return(false)
 
 	err := action_NotifyDependentsOfRevertedConfirmation(ctx, txn, nil)
 	require.NoError(t, err)
@@ -747,30 +748,38 @@ func Test_notifyDependentsOfRevertedConfirmation_QueuesForDelivery(t *testing.T)
 	assert.Equal(t, State_Pooled, dependentTxn.GetCurrentState())
 }
 
-func Test_DependencyReset_Dispatched_StaysDispatched(t *testing.T) {
+func Test_DependencyReset_Dispatched_StaysDispatchedAndReportsGrapherLocksReset(t *testing.T) {
 	ctx := t.Context()
 	mockGrapher := graphermocks.NewGrapher(t)
-	txn, _ := NewTransactionBuilderForTesting(t, State_Dispatched).Grapher(mockGrapher).Build()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Times(2)
+	txn, mocks := NewTransactionBuilderForTesting(t, State_Dispatched).Grapher(mockGrapher).Build()
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(true).Once()
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false).Once()
 
 	err := txn.HandleEvent(ctx, &DependencyResetEvent{
 		BaseCoordinatorEvent: BaseCoordinatorEvent{TransactionID: txn.pt.ID},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, State_Dispatched, txn.stateMachine.GetCurrentState())
+	require.Len(t, mocks.CoordinatorQueuedEvents, 1)
+	resetEvent := (<-mocks.CoordinatorQueuedEvents).(*common.GrapherLocksResetEvent)
+	assert.Equal(t, txn.pt.ID, resetEvent.TransactionID)
 }
 
-func Test_DependencyConfirmedReverted_Dispatched_StaysDispatched(t *testing.T) {
+func Test_DependencyConfirmedReverted_Dispatched_StaysDispatchedAndReportsGrapherLocksReset(t *testing.T) {
 	ctx := t.Context()
 	mockGrapher := graphermocks.NewGrapher(t)
-	txn, _ := NewTransactionBuilderForTesting(t, State_Dispatched).Grapher(mockGrapher).Build()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Times(2)
+	txn, mocks := NewTransactionBuilderForTesting(t, State_Dispatched).Grapher(mockGrapher).Build()
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(true).Once()
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false).Once()
 
 	err := txn.HandleEvent(ctx, &DependencyConfirmedRevertedEvent{
 		BaseCoordinatorEvent: BaseCoordinatorEvent{TransactionID: txn.pt.ID},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, State_Dispatched, txn.stateMachine.GetCurrentState())
+	require.Len(t, mocks.CoordinatorQueuedEvents, 1)
+	resetEvent := (<-mocks.CoordinatorQueuedEvents).(*common.GrapherLocksResetEvent)
+	assert.Equal(t, txn.pt.ID, resetEvent.TransactionID)
 }
 
 func Test_DependencyReset_PreDispatchStates_TransitionsToPooled(t *testing.T) {
@@ -786,7 +795,7 @@ func Test_DependencyReset_PreDispatchStates_TransitionsToPooled(t *testing.T) {
 		t.Run(state.String(), func(t *testing.T) {
 			mockGrapher := graphermocks.NewGrapher(t)
 			txn, _ := NewTransactionBuilderForTesting(t, state).Grapher(mockGrapher).Build()
-			mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID)
+			mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false)
 
 			err := txn.HandleEvent(ctx, &DependencyResetEvent{
 				BaseCoordinatorEvent: BaseCoordinatorEvent{TransactionID: txn.pt.ID},
@@ -810,7 +819,7 @@ func Test_DependencyConfirmedReverted_PreDispatchStates_TransitionsToPooled(t *t
 		t.Run(state.String(), func(t *testing.T) {
 			mockGrapher := graphermocks.NewGrapher(t)
 			txn, _ := NewTransactionBuilderForTesting(t, state).Grapher(mockGrapher).Build()
-			mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID)
+			mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false)
 
 			err := txn.HandleEvent(ctx, &DependencyConfirmedRevertedEvent{
 				BaseCoordinatorEvent: BaseCoordinatorEvent{TransactionID: txn.pt.ID},
@@ -852,7 +861,7 @@ func TestDependsOn_CascadeFailure_SendsEventToDependentWhichFinalizesItself(t *t
 		mock.Anything,
 		mock.Anything,
 	).Return()
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, dependentTx.pt.ID)
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, dependentTx.pt.ID).Return(false)
 
 	err := action_CascadeChainedDependencyFailure(ctx, revertedTx, nil)
 	require.NoError(t, err)
@@ -1116,7 +1125,7 @@ func Test_action_NotifyPreAssembleDependentOfTermination_SendsEventToDependent(t
 
 	depTracker.GetPreassemblyDeps().AddPrerequisite(ctx, dependentTx.pt.ID, prereqTx.pt.ID)
 
-	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, dependentTx.pt.ID)
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, dependentTx.pt.ID).Return(false)
 
 	err := action_NotifyPreAssembleDependentOfTermination(ctx, prereqTx, nil)
 	require.NoError(t, err)

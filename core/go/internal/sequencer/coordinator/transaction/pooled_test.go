@@ -21,6 +21,7 @@ import (
 
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/common"
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/syncpoints"
+	"github.com/LFDT-Paladin/paladin/core/mocks/graphermocks"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldapi"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	"github.com/google/uuid"
@@ -39,6 +40,16 @@ func Test_action_ResetTransactionLocks(t *testing.T) {
 
 	err := action_ResetTransactionLocks(ctx, txn, nil)
 	require.NoError(t, err)
+}
+
+func Test_resetGrapherLocks_NoCreateLocksRemoved_DoesNotReportReset(t *testing.T) {
+	ctx := t.Context()
+	mockGrapher := graphermocks.NewGrapher(t)
+	txn, mocks := NewTransactionBuilderForTesting(t, State_Dispatched).Grapher(mockGrapher).Build()
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false).Once()
+
+	txn.resetGrapherLocks(ctx)
+	assert.Empty(t, mocks.CoordinatorQueuedEvents)
 }
 
 func Test_action_InitializeForNewAssembly_Success(t *testing.T) {

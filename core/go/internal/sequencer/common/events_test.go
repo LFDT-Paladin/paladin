@@ -157,3 +157,13 @@ func TestEndorserNodesDiscoveredEvent_TypeString(t *testing.T) {
 	event := &EndorserNodesDiscoveredEvent{}
 	assert.Equal(t, "Event_EndorserNodesDiscovered", event.TypeString())
 }
+
+func TestGrapherLocksResetEvent_Type(t *testing.T) {
+	event := &GrapherLocksResetEvent{}
+	assert.Equal(t, Event_GrapherLocksReset, event.Type())
+}
+
+func TestGrapherLocksResetEvent_TypeString(t *testing.T) {
+	event := &GrapherLocksResetEvent{}
+	assert.Equal(t, "Event_GrapherLocksReset", event.TypeString())
+}
