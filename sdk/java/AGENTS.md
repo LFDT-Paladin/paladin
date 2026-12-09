@@ -1,6 +1,6 @@
 # Paladin Java SDK guidance
 
-These instructions apply to `sdk/java/` in addition to the root `AGENTS.md`.
+These instructions apply to `sdk/java/`
 
 Java SDK feature branches and PRs target `java-sdk-main`. Merge SDK work there;
 do not target repository `main` directly. Before opening or reviewing an SDK PR,
@@ -8,6 +8,8 @@ confirm that its base branch is `java-sdk-main` so its commit list contains only
 that feature's changes.
 
 ## Structure and API conventions
+
+The package layout is in [README.md](README.md#layout).
 
 - Use JDK 21 and the `org.lfdt.paladin.sdk` group and package root.
 - The five registered Gradle modules are `:sdk:java:core`, `:sdk:java:client`,
