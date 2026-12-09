@@ -2,14 +2,13 @@
 
 These instructions apply to `sdk/java/`
 
-Java SDK feature branches and PRs target `java-sdk-main`. Merge SDK work there;
-do not target repository `main` directly. Before opening or reviewing an SDK PR,
-confirm that its base branch is `java-sdk-main` so its commit list contains only
-that feature's changes.
+Before working under `sdk/java/`:
+
+- The folder layout is in [README.md](README.md#layout). When you add, remove, or rename a module or package, update that Layout section in the same change.
+- The SDK source is on `main`. It is not published to Maven Central yet.
+- The five modules are separate Gradle projects. Build and test them by module path (`:sdk:java:core` and the other four). `sdk/java/build.gradle` applies shared settings to those modules.
 
 ## Structure and API conventions
-
-The package layout is in [README.md](README.md#layout). - Any change to the folder structure layout in `sdk/java` project should Bydefault make the change in the current layout in the sdk/java/Readme.md
 
 - Use JDK 21 and the `org.lfdt.paladin.sdk` group and package root.
 - The five registered Gradle modules are `:sdk:java:core`, `:sdk:java:client`,
@@ -30,8 +29,7 @@ The package layout is in [README.md](README.md#layout). - Any change to the fold
   for RPC, connection, timeout, and transaction errors.
 - Consult `sdk/go/pkg/pldclient/`, `sdk/go/pkg/pldtypes/`, `sdk/go/pkg/pldapi/`, and
   `sdk/typescript/src/` for protocol context, and verify against the server contract.
-  Write Java comments and Javadoc as standalone SDK documentation; avoid comments
-  such as "mirror Go" or "same as TypeScript".
+  Write Java comments and Javadoc as standalone SDK documentation; 
 - For RPC DTOs, flatten embedded fields when the wire format is flat. Avoid
   combining `@JsonUnwrapped` with `@JsonCreator` on deserialized result types.
   Preserve explicitly nested objects where required by the RPC schema.
