@@ -29,4 +29,4 @@ jobs:
       - name: Submit Java dependencies
         uses: gradle/actions/dependency-submission@v4
         with:
-          dependency-graph-include-projects: '^:(core:java|toolkit_java|domains:pente)$'
+          dependency-graph-include-projects: '^:(core:java|toolkit_java|domains:pente|sdk:java:(core|client|domains|testing))$'
