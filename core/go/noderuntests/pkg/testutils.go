@@ -30,6 +30,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,6 +45,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/core/noderuntests/pkg/domains"
 	"github.com/LFDT-Paladin/paladin/core/pkg/config"
 	"github.com/LFDT-Paladin/paladin/registries/static/pkg/static"
+	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldapi"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldclient"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/rpcclient"
@@ -89,7 +91,7 @@ type nodeConfiguration struct {
 }
 
 func NewNodeConfiguration(t *testing.T, nodeName string) *nodeConfiguration {
-	port, err := getFreePort()
+	port, err := getTransportPort()
 	require.NoError(t, err)
 	cert, key := buildTestCertificate(t, pkix.Name{CommonName: nodeName}, nil, nil)
 	return &nodeConfiguration{
@@ -483,6 +485,26 @@ func testConfig(t *testing.T, enableWS bool, configPath string) (pldconf.Paladin
 	return *conf, wsConfig
 }
 
+// A node keeps its transport port across restarts, and while it is stopped an outbound connection can take
+// any free port in the kernel's ephemeral range as its source port, so these come from below that range on
+// both Linux (32768+) and macOS (49152+).
+const transportPortMin, transportPortMax = 20000, 32768
+
+var transportPortCounter atomic.Int32
+
+func getTransportPort() (int, error) {
+	span := transportPortMax - transportPortMin
+	for range span {
+		port := transportPortMin + (os.Getpid()+int(transportPortCounter.Add(1)))%span
+		listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err == nil {
+			_ = listener.Close()
+			return port, nil
+		}
+	}
+	return 0, fmt.Errorf("no free transport port in [%d,%d)", transportPortMin, transportPortMax)
+}
+
 // getFreePort finds an available TCP port and returns it.
 func getFreePort() (int, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0") // localhost so we're not opening ports on the machine that need firewall approval
@@ -546,9 +568,9 @@ type Party interface {
 	GetIdentityLocator() string
 	ResolveEthereumAddress(identity string) string
 	DeploySimpleDomainInstanceContract(t *testing.T, constructorParameters *domains.ConstructorParameters,
-		transactionLatencyThreshold func(t *testing.T) time.Duration) *pldtypes.EthAddress
+		transactionLatencyThreshold func(t *testing.T) time.Duration, alsoIndexedBy ...Party) *pldtypes.EthAddress
 	DeploySimpleStorageDomainInstanceContract(t *testing.T, constructorParameters *domains.SimpleStorageConstructorParameters,
-		transactionLatencyThreshold func(t *testing.T) time.Duration) *pldtypes.EthAddress
+		transactionLatencyThreshold func(t *testing.T) time.Duration, alsoIndexedBy ...Party) *pldtypes.EthAddress
 	OverrideSequencerConfig(config *pldconf.SequencerConfig)
 }
 
@@ -606,7 +628,7 @@ func mergeStructByPointerFields(base, override reflect.Value) {
 }
 
 func (p *partyForTesting) DeploySimpleDomainInstanceContract(t *testing.T, constructorParameters *domains.ConstructorParameters,
-	transactionLatencyThreshold func(t *testing.T) time.Duration) *pldtypes.EthAddress {
+	transactionLatencyThreshold func(t *testing.T) time.Duration, alsoIndexedBy ...Party) *pldtypes.EthAddress {
 	dplyTx := p.client.ForABI(t.Context(), *domains.SimpleTokenConstructorABI(constructorParameters.EndorsementMode)).
 		Private().
 		Domain("domain1").
@@ -614,11 +636,13 @@ func (p *partyForTesting) DeploySimpleDomainInstanceContract(t *testing.T, const
 		Inputs(pldtypes.JSONString(constructorParameters)).
 		Send().Wait(transactionLatencyThreshold(t) + 5*time.Second) //TODO deploy transaction seems to take longer than expected
 	require.NoError(t, dplyTx.Error())
-	return dplyTx.Receipt().ContractAddress
+	contractAddress := dplyTx.Receipt().ContractAddress
+	waitForContractIndexed(t, contractAddress, transactionLatencyThreshold(t), alsoIndexedBy...)
+	return contractAddress
 }
 
 func (p *partyForTesting) DeploySimpleStorageDomainInstanceContract(t *testing.T, constructorParameters *domains.SimpleStorageConstructorParameters,
-	transactionLatencyThreshold func(t *testing.T) time.Duration) *pldtypes.EthAddress {
+	transactionLatencyThreshold func(t *testing.T) time.Duration, alsoIndexedBy ...Party) *pldtypes.EthAddress {
 
 	dplyTx := p.client.ForABI(t.Context(), *domains.SimpleStorageConstructorABI(constructorParameters.EndorsementMode)).
 		Private().
@@ -628,7 +652,19 @@ func (p *partyForTesting) DeploySimpleStorageDomainInstanceContract(t *testing.T
 		Send().Wait(transactionLatencyThreshold(t) + 5*time.Second) //TODO deploy transaction seems to take longer than expected
 
 	require.NoError(t, dplyTx.Error())
-	return dplyTx.Receipt().ContractAddress
+	contractAddress := dplyTx.Receipt().ContractAddress
+	waitForContractIndexed(t, contractAddress, transactionLatencyThreshold(t), alsoIndexedBy...)
+	return contractAddress
+}
+
+// A node rejects a transaction for a contract until it has indexed the deploy, which each node does independently of the deployer's receipt.
+func waitForContractIndexed(t *testing.T, contractAddress *pldtypes.EthAddress, timeout time.Duration, parties ...Party) {
+	for _, party := range parties {
+		require.EventuallyWithT(t, func(c *assert.CollectT) {
+			var sc *pldapi.DomainSmartContract
+			assert.NoError(c, party.GetClient().CallRPC(t.Context(), &sc, "domain_getSmartContractByAddress", contractAddress))
+		}, timeout, 100*time.Millisecond, "contract %s not indexed by %s", contractAddress, party.GetNodeName())
+	}
 }
 
 type partyForTesting struct {
