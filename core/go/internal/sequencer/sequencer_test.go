@@ -191,7 +191,7 @@ func TestSequencerManager_deploymentLoop_EvaluateDeploymentError(t *testing.T) {
 }
 
 func TestSequencerManager_deploymentLoop_Success(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	mocks := newSequencerLifecycleTestMocks(t)
 	sm := newSequencerManagerForTesting(t, mocks)
 	identityResolver := componentsmocks.NewIdentityResolver(t)
@@ -208,7 +208,6 @@ func TestSequencerManager_deploymentLoop_Success(t *testing.T) {
 
 	from := pldtypes.RandAddress()
 	mocks.keyManager.EXPECT().ResolveEthAddressBatchNewDatabaseTX(ctx, []string{"signer"}).Return([]*pldtypes.EthAddress{from}, nil).Once()
-	mocks.publicTxManager.EXPECT().ValidateTransaction(ctx, nil, mock.Anything, false).Return(nil).Once()
 	mocks.syncPoints.EXPECT().PersistDeployTransactionDispatch(ctx, mock.Anything, mock.Anything).Return(nil).Once()
 
 	tx := &components.PrivateContractDeploy{
@@ -300,25 +299,8 @@ func TestSequencerManager_evaluateDeployment_NeitherInvokeNorDeploy(t *testing.T
 	require.Error(t, err)
 }
 
-func TestSequencerManager_evaluateDeployment_ValidateTransactionError(t *testing.T) {
-	ctx := context.Background()
-	mocks := newSequencerLifecycleTestMocks(t)
-	sm := newSequencerManagerForTesting(t, mocks)
-
-	mockDomain := componentsmocks.NewDomain(t)
-	tx := goodDeployTxForEvaluate()
-	mockDomain.EXPECT().PrepareDeploy(ctx, tx).Return(nil).Once()
-	from := pldtypes.RandAddress()
-	mocks.keyManager.EXPECT().ResolveEthAddressBatchNewDatabaseTX(ctx, []string{"signer"}).Return([]*pldtypes.EthAddress{from}, nil).Once()
-	mocks.publicTxManager.EXPECT().ValidateTransaction(ctx, nil, mock.Anything, false).Return(errors.New("validate failed")).Once()
-	mocks.syncPoints.EXPECT().QueueTransactionFinalize(ctx, mock.Anything, mock.Anything, mock.Anything).Once()
-
-	err := sm.evaluateDeployment(ctx, mockDomain, tx)
-	require.Error(t, err)
-}
-
 func TestSequencerManager_evaluateDeployment_PersistError(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	mocks := newSequencerLifecycleTestMocks(t)
 	sm := newSequencerManagerForTesting(t, mocks)
 
@@ -327,7 +309,6 @@ func TestSequencerManager_evaluateDeployment_PersistError(t *testing.T) {
 	mockDomain.EXPECT().PrepareDeploy(ctx, tx).Return(nil).Once()
 	from := pldtypes.RandAddress()
 	mocks.keyManager.EXPECT().ResolveEthAddressBatchNewDatabaseTX(ctx, []string{"signer"}).Return([]*pldtypes.EthAddress{from}, nil).Once()
-	mocks.publicTxManager.EXPECT().ValidateTransaction(ctx, nil, mock.Anything, false).Return(nil).Once()
 	mocks.syncPoints.EXPECT().PersistDeployTransactionDispatch(ctx, mock.Anything, mock.Anything).Return(errors.New("persist failed")).Once()
 	mocks.syncPoints.EXPECT().QueueTransactionFinalize(ctx, mock.Anything, mock.Anything, mock.Anything).Once()
 
@@ -347,7 +328,6 @@ func TestSequencerManager_evaluateDeployment_Success(t *testing.T) {
 	mockDomain.EXPECT().PrepareDeploy(ctx, tx).Return(nil).Once()
 	from := pldtypes.RandAddress()
 	mocks.keyManager.EXPECT().ResolveEthAddressBatchNewDatabaseTX(ctx, []string{"signer"}).Return([]*pldtypes.EthAddress{from}, nil).Once()
-	mocks.publicTxManager.EXPECT().ValidateTransaction(ctx, nil, mock.Anything, false).Return(nil).Once()
 	mocks.syncPoints.EXPECT().PersistDeployTransactionDispatch(ctx, tx.ID, mock.Anything).
 		Run(func(_ context.Context, _ uuid.UUID, dispatch *syncpoints.TransactionDispatch) {
 			pubTx := dispatch.PublicDispatches[0].PublicTxs[0]

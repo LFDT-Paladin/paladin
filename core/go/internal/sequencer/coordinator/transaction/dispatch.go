@@ -292,11 +292,6 @@ func (t *coordinatorTransaction) buildPublicTxSubmission(ctx context.Context, pt
 		return nil, err
 	}
 	publicTxSubmission.Data = pldtypes.HexBytes(data)
-	log.L(ctx).Tracef("Validating public transaction %s", pt.ID.String())
-	if err := t.components.PublicTxManager().ValidateTransaction(ctx, t.components.Persistence().NOTX(), publicTxSubmission, true); err != nil {
-		log.L(ctx).Errorf("failed to validate public transaction %s: %s", pt.ID, err)
-		return nil, err
-	}
 	return publicTxSubmission, nil
 }
 

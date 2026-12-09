@@ -526,7 +526,7 @@ func (tm *txManager) processNewTransactions(ctx context.Context, dbTX persistenc
 		}
 	}
 
-	// Public transactions need key resolution and validation
+	// Public transactions need key resolution and a gas limit
 	if len(publicTxs) > 0 {
 		kr := tm.keyManager.KeyResolverForDBTX(dbTX)
 		for i, ptx := range publicTxs {
@@ -535,7 +535,9 @@ func (tm *txManager) processNewTransactions(ctx context.Context, dbTX persistenc
 				ptx.From, err = pldtypes.ParseEthAddress(resolvedKey.Verifier.Verifier)
 			}
 			if err == nil {
-				err = tm.publicTxMgr.ValidateTransaction(ctx, dbTX, ptx, false)
+				var gas pldtypes.HexUint64
+				gas, err = tm.publicTxMgr.ResolveGasLimit(ctx, dbTX, ptx.From, ptx.To, ptx.Data, &ptx.PublicTxOptions)
+				ptx.Gas = &gas
 			}
 			if err != nil {
 				return nil, err

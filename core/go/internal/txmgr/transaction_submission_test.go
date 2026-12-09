@@ -897,7 +897,7 @@ func TestInsertTransactionFail(t *testing.T) {
 			mc.db.ExpectExec("INSERT.*transactions").WillReturnError(fmt.Errorf("pop"))
 			mc.db.ExpectRollback()
 			mockResolveKeyOKThenFail(t, mc, "sender1", pldtypes.RandAddress())
-			mc.publicTxMgr.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything, false).Return(nil)
+			mc.publicTxMgr.On("ResolveGasLimit", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(pldtypes.HexUint64(21000), nil)
 		})
 	defer done()
 
@@ -921,7 +921,7 @@ func TestInsertTransactionPublicTxPrepareFail(t *testing.T) {
 		mockEmptyReceiptListeners,
 		mockInsertABI, func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mockResolveKeyOKThenFail(t, mc, "sender1", pldtypes.RandAddress())
-			mc.publicTxMgr.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything, false).Return(fmt.Errorf("pop"))
+			mc.publicTxMgr.On("ResolveGasLimit", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(pldtypes.HexUint64(0), fmt.Errorf("pop"))
 		})
 	defer done()
 
@@ -945,7 +945,7 @@ func TestInsertTransactionPublicTxPrepareReject(t *testing.T) {
 		mockEmptyReceiptListeners,
 		mockInsertABI, func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mockResolveKeyOKThenFail(t, mc, "sender1", pldtypes.RandAddress())
-			mc.publicTxMgr.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything, false).Return(nil)
+			mc.publicTxMgr.On("ResolveGasLimit", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(pldtypes.HexUint64(21000), nil)
 			mc.db.ExpectExec("INSERT.*transactions").WillReturnResult(driver.ResultNoRows)
 			mc.db.ExpectExec("INSERT.*transaction_history").WillReturnResult(driver.ResultNoRows)
 			mc.publicTxMgr.On("WriteNewTransactions", mock.Anything, mock.Anything, mock.Anything).Return(nil, fmt.Errorf("pop"))

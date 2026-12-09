@@ -241,8 +241,9 @@ func (ptm *pubTxManager) SingleTransactionSubmit(ctx context.Context, txi *compo
 
 	var txs []*pldapi.PublicTx
 	err = ptm.p.Transaction(ctx, func(ctx context.Context, dbTX persistence.DBTX) error {
-		err := ptm.ValidateTransaction(ctx, dbTX, txi, false)
+		gas, err := ptm.ResolveGasLimit(ctx, dbTX, txi.From, txi.To, txi.Data, &txi.PublicTxOptions)
 		if err == nil {
+			txi.Gas = &gas
 			txs, err = ptm.WriteNewTransactions(ctx, dbTX, []*components.PublicTxSubmission{txi})
 		}
 		return err
@@ -253,51 +254,44 @@ func (ptm *pubTxManager) SingleTransactionSubmit(ctx context.Context, txi *compo
 	return tx, err
 }
 
-func (ptm *pubTxManager) ValidateTransaction(ctx context.Context, dbTX persistence.DBTX, txi *components.PublicTxSubmission, allowUnsetSender bool) error {
+func (ptm *pubTxManager) ResolveGasLimit(ctx context.Context, dbTX persistence.DBTX, from *pldtypes.EthAddress, to *pldtypes.EthAddress, data pldtypes.HexBytes, options *pldapi.PublicTxOptions) (pldtypes.HexUint64, error) {
 	ctx = log.WithComponent(ctx, "publictxnmanager")
-	log.L(ctx).Tracef("ValidateTransaction transaction: %+v", txi)
 
-	// Estimating gas needs a sender, so allowUnsetSender can only be used if the transaction's gas is already set
-	if txi.From == nil && (!allowUnsetSender || txi.Gas == nil || *txi.Gas == 0) {
-		return i18n.NewError(ctx, msgs.MsgInvalidTXMissingFromAddr)
+	if from == nil {
+		return 0, i18n.NewError(ctx, msgs.MsgInvalidTXMissingFromAddr)
 	}
 
-	prepareStart := time.Now()
-	var txType InFlightTxOperation
+	if options.Gas != nil && *options.Gas != 0 {
+		log.L(ctx).Tracef("using the provided gas limit %s for public transaction from %s", *options.Gas, from)
+		return *options.Gas, nil
+	}
 
-	if txi.Gas == nil || *txi.Gas == 0 {
-		gasEstimateResult, err := ptm.ethClient.EstimateGasNoResolve(ctx, buildEthTX(
-			*txi.From,
-			nil, /* nonce not assigned at this point */
-			txi.To,
-			txi.Data,
-			&txi.PublicTxOptions,
-		))
-		if err != nil {
-			log.L(ctx).Errorf("HandleNewTx <%s> error estimating gas for transaction: %+v, request: (%+v)", txType, err, txi)
-			ptm.thMetrics.RecordOperationMetrics(ctx, string(txType), string(GenericStatusFail), time.Since(prepareStart).Seconds())
-			if ethclient.MapSubmissionRejected(err) {
-				// transaction is rejected. We can build a useful error message hopefully by processing the rejection info
-				if len(gasEstimateResult.RevertData) > 0 {
-					// we can use the error dictionary callback to TXManager to look up the ABI
-					// Note: The ABI is already persisted before TXManager calls down into us.
-					err = ptm.rootTxMgr.CalculateRevertError(ctx, dbTX, gasEstimateResult.RevertData)
-					log.L(ctx).Warnf("Estimate gas reverted (%s): %s", err, err)
-				}
-				return err
+	estimateStart := time.Now()
+	gasEstimateResult, err := ptm.ethClient.EstimateGasNoResolve(ctx, buildEthTX(
+		*from,
+		nil, /* nonce not assigned at this point */
+		to,
+		data,
+		options,
+	))
+	if err != nil {
+		log.L(ctx).Errorf("error estimating gas for public transaction from %s: %s", from, err)
+		ptm.thMetrics.RecordOperationMetrics(ctx, string(InFlightTxOperationGasEstimate), string(GenericStatusFail), time.Since(estimateStart).Seconds())
+		if ethclient.MapSubmissionRejected(err) {
+			// transaction is rejected. We can build a useful error message hopefully by processing the rejection info
+			if len(gasEstimateResult.RevertData) > 0 {
+				// we can use the error dictionary callback to TXManager to look up the ABI
+				// Note: The ABI is already persisted before TXManager calls down into us.
+				err = ptm.rootTxMgr.CalculateRevertError(ctx, dbTX, gasEstimateResult.RevertData)
+				log.L(ctx).Warnf("Estimate gas reverted (%s): %s", err, err)
 			}
-			return err
 		}
-		factoredGasLimit := pldtypes.HexUint64((float64)(gasEstimateResult.GasLimit) * ptm.gasEstimateFactor)
-		txi.Gas = &factoredGasLimit
-		log.L(ctx).Tracef("HandleNewTx <%s> using the estimated gas limit %s multiplied by the gas estimate factor %.f (=%s) for transaction: %+v", txType, gasEstimateResult.GasLimit, ptm.gasEstimateFactor, factoredGasLimit, txi)
-	} else {
-		log.L(ctx).Tracef("HandleNewTx <%s> using the provided gas limit %s for transaction: %+v", txType, txi.Gas, txi)
+		return 0, err
 	}
-
-	ptm.thMetrics.RecordOperationMetrics(ctx, string(txType), string(GenericStatusSuccess), time.Since(prepareStart).Seconds())
-	log.L(ctx).Debugf("HandleNewTx <%s> transaction validated and nonce assignment intent created for %s", txType, txi.From)
-	return nil
+	factoredGasLimit := pldtypes.HexUint64((float64)(gasEstimateResult.GasLimit) * ptm.gasEstimateFactor)
+	ptm.thMetrics.RecordOperationMetrics(ctx, string(InFlightTxOperationGasEstimate), string(GenericStatusSuccess), time.Since(estimateStart).Seconds())
+	log.L(ctx).Debugf("estimated gas limit %s for public transaction from %s (estimate %s, factor %.2f)", factoredGasLimit, from, gasEstimateResult.GasLimit, ptm.gasEstimateFactor)
+	return factoredGasLimit, nil
 }
 
 func (ptm *pubTxManager) WriteNewTransactions(ctx context.Context, dbTX persistence.DBTX, transactions []*components.PublicTxSubmission) (pubTxns []*pldapi.PublicTx, err error) {
@@ -315,8 +309,11 @@ func (ptm *pubTxManager) WriteNewTransactions(ctx context.Context, dbTX persiste
 
 	persistedTransactions := make([]*DBPublicTxn, len(transactions))
 	for i, txi := range transactions {
+		if txi.From == nil {
+			return nil, i18n.NewError(ctx, msgs.MsgInvalidTXMissingFromAddr)
+		}
 		persistedTransactions[i] = &DBPublicTxn{
-			From:            *txi.From, // safe because validated in ValidateTransaction
+			From:            *txi.From,
 			To:              txi.To,
 			Gas:             txi.Gas.Uint64(),
 			Value:           txi.Value,
@@ -737,23 +734,11 @@ func (ptm *pubTxManager) UpdateTransaction(ctx context.Context, id uuid.UUID, pu
 		return i18n.NewError(ctx, msgs.MsgTransactionAlreadyComplete, id)
 	}
 
-	if tx.Gas == nil || *tx.Gas == 0 {
-		ethTx := buildEthTX(*from, nil, tx.To, publicTxData, &tx.PublicTxOptions)
-		gasEstimateResult, err := ptm.ethClient.EstimateGasNoResolve(ctx, ethTx)
-		if err != nil {
-			log.L(ctx).Errorf("EstimateGas error estimating gas for transaction: %+v, request: (%+v)", err, ethTx)
-			if ethclient.MapSubmissionRejected(err) {
-				// transaction is rejected. We can build a useful error message hopefully by processing the rejection info
-				if len(gasEstimateResult.RevertData) > 0 {
-					// we can use the error dictionary callback to TXManager to look up the ABI
-					err = ptm.rootTxMgr.CalculateRevertError(ctx, ptm.p.NOTX(), gasEstimateResult.RevertData)
-					log.L(ctx).Warnf("Estimate gas reverted: %s", err.Error())
-				}
-			}
-			return err
-		}
-		tx.Gas = &gasEstimateResult.GasLimit
+	gas, err := ptm.ResolveGasLimit(ctx, ptm.p.NOTX(), from, tx.To, publicTxData, &tx.PublicTxOptions)
+	if err != nil {
+		return err
 	}
+	tx.Gas = &gas
 
 	newPtx := &DBPublicTxn{
 		From:            *from,

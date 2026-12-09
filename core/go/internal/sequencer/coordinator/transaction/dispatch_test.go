@@ -326,7 +326,6 @@ func Test_buildDispatchBatch_PublicBranch(t *testing.T) {
 		Build()
 
 	mocks.KeyManager.On("ResolveEthAddressNewDatabaseTX", mock.Anything, "signer").Return(pldtypes.RandAddress(), nil)
-	mocks.PublicTxManager.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything, true).Return(nil)
 
 	batch, err := txn.buildTransactionDispatch(ctx, txn.pt, prepFromTestTx(txn.pt), txn.revertCount)
 	require.NoError(t, err)
@@ -340,7 +339,7 @@ func Test_buildDispatchBatch_PublicBranch(t *testing.T) {
 func Test_buildDispatchBatch_PublicBranch_NoSigner_LeavesSenderUnset(t *testing.T) {
 	ctx := t.Context()
 	gasVal := pldtypes.HexUint64(21000)
-	txn, mocks := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).
+	txn, _ := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).
 		Signer("").
 		NodeName("node1").
 		PreAssembly(&prototk.TransactionPreAssembly{
@@ -356,9 +355,6 @@ func Test_buildDispatchBatch_PublicBranch_NoSigner_LeavesSenderUnset(t *testing.
 			ABI: abi.ABI{&abi.Entry{Type: abi.Function, Name: "test", Inputs: abi.ParameterArray{}}},
 		}).
 		Build()
-	mocks.PublicTxManager.On("ValidateTransaction", mock.Anything, mock.Anything, mock.MatchedBy(func(tx *components.PublicTxSubmission) bool {
-		return tx.From == nil
-	}), true).Return(nil).Once()
 
 	batch, err := txn.buildTransactionDispatch(ctx, txn.pt, prepFromTestTx(txn.pt), txn.revertCount)
 	require.NoError(t, err)
@@ -448,34 +444,6 @@ func Test_buildDispatchBatch_PublicBranch_InvalidSignerIdentity(t *testing.T) {
 
 	batch, err := txn.buildTransactionDispatch(ctx, txn.pt, prepFromTestTx(txn.pt), txn.revertCount)
 	require.Error(t, err)
-	require.Nil(t, batch)
-}
-
-func Test_buildDispatchBatch_PublicBranch_ValidateTransactionError(t *testing.T) {
-	ctx := t.Context()
-	gasVal := pldtypes.HexUint64(21000)
-	txn, mocks := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).
-		Signer("signer@node1").
-		NodeName("node1").
-		PreAssembly(&prototk.TransactionPreAssembly{
-			TransactionSpecification: &prototk.TransactionSpecification{
-				Intent: prototk.TransactionSpecification_SEND_TRANSACTION,
-			},
-		}).
-		PreparedPublicTransaction(&pldapi.TransactionInput{
-			TransactionBase: pldapi.TransactionBase{
-				Data:            pldtypes.RawJSON("[]"),
-				PublicTxOptions: pldapi.PublicTxOptions{Gas: &gasVal},
-			},
-			ABI: abi.ABI{&abi.Entry{Type: abi.Function, Name: "test", Inputs: abi.ParameterArray{}}},
-		}).
-		Build()
-
-	mocks.KeyManager.On("ResolveEthAddressNewDatabaseTX", mock.Anything, "signer").Return(pldtypes.RandAddress(), nil)
-	mocks.PublicTxManager.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything, true).Return(errors.New("validate failed"))
-
-	batch, err := txn.buildTransactionDispatch(ctx, txn.pt, prepFromTestTx(txn.pt), txn.revertCount)
-	require.ErrorContains(t, err, "validate failed")
 	require.Nil(t, batch)
 }
 

@@ -281,8 +281,6 @@ func (sMgr *sequencerManager) evaluateDeployment(ctx context.Context, domain com
 		return sMgr.revertDeploy(ctx, tx, err)
 	}
 
-	publicTransactionEngine := sMgr.components.PublicTxManager()
-
 	// The signer needs to be in our local node or it's an error
 	identifier, node, err := pldtypes.PrivateIdentityLocator(tx.Signer).Validate(ctx, sMgr.nodeName, true)
 	if err != nil {
@@ -323,13 +321,6 @@ func (sMgr *sequencerManager) evaluateDeployment(ctx context.Context, domain com
 		return sMgr.revertDeploy(ctx, tx, i18n.NewError(ctx, msgs.MsgSequencerInternalError, "deployTransaction not implemented"))
 	} else {
 		return sMgr.revertDeploy(ctx, tx, i18n.NewError(ctx, msgs.MsgSequencerInternalError, "neither InvokeTransaction nor DeployTransaction set"))
-	}
-
-	for _, pubTx := range publicTXs {
-		err := publicTransactionEngine.ValidateTransaction(ctx, sMgr.components.Persistence().NOTX(), pubTx, false)
-		if err != nil {
-			return sMgr.revertDeploy(ctx, tx, i18n.WrapError(ctx, err, msgs.MsgSequencerInternalError, "PrepareSubmissionBatch failed"))
-		}
 	}
 
 	//transactions are always dispatched as a sequence, even if only a sequence of one
