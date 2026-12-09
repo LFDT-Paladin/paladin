@@ -48,7 +48,7 @@ sdk/java/
 
 ## Build
 
-Requires JDK 21. From the repository root, these five tasks build the SDK. `settings.gradle` includes the modules directly, so `:sdk:java:build` does not.
+Requires JDK 21. From the repository root:
 
 ```shell
 ./gradlew :sdk:java:core:build :sdk:java:client:build :sdk:java:domains:build :sdk:java:testing:build :sdk:java:integration-test:build

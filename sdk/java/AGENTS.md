@@ -9,7 +9,7 @@ that feature's changes.
 
 ## Structure and API conventions
 
-The package layout is in [README.md](README.md#layout).
+The package layout is in [README.md](README.md#layout). - Any change to the folder structure layout in `sdk/java` project should Bydefault make the change in the current layout in the sdk/java/Readme.md
 
 - Use JDK 21 and the `org.lfdt.paladin.sdk` group and package root.
 - The five registered Gradle modules are `:sdk:java:core`, `:sdk:java:client`,
