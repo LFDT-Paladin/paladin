@@ -15,11 +15,11 @@
 
 configurations {
     // Resolvable configurations
-    contractCompile {
+    buildSDK {
         canBeConsumed = false
         canBeResolved = true
     }
-    buildSDK {
+    buildCommon {
         canBeConsumed = false
         canBeResolved = true
     }
@@ -27,6 +27,7 @@ configurations {
 
 dependencies {
     buildSDK project(path: ':sdk:typescript', configuration: 'buildSDK')
+    buildCommon project(path: ':examples:common', configuration: 'buildCommon')
 }
 
 task install_sdk(type: Exec) {
@@ -35,6 +36,7 @@ task install_sdk(type: Exec) {
     args 'file:../../sdk/typescript' // use local sdk
 
     inputs.files(configurations.buildSDK)
+    inputs.files(configurations.buildCommon)
     inputs.files('package.json')
     outputs.files('package-lock.json')
     outputs.dir('node_modules')
@@ -45,6 +47,7 @@ task install(type: Exec, dependsOn: install_sdk) {
     args 'install' 
 
     inputs.files(configurations.buildSDK)
+    inputs.files(configurations.buildCommon)
     inputs.files('package.json')
     outputs.files('package-lock.json')
     outputs.dir('node_modules')

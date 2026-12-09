@@ -1,5 +1,8 @@
 name: Docs Site
 
+permissions:
+  contents: read
+
 on:
   push:
     branches:
@@ -28,7 +31,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.26"
           check-latest: true
           cache-dependency-path: |
             **/*.sum
