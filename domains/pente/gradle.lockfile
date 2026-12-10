@@ -177,4 +177,4 @@ software.amazon.awssdk:third-party-jackson-core:2.27.24=integrationTestRuntimeCl
 software.amazon.awssdk:utils:2.27.24=integrationTestRuntimeClasspath,runtimeClasspath,testRuntimeClasspath
 software.amazon.eventstream:eventstream:1.0.1=integrationTestRuntimeClasspath,runtimeClasspath,testRuntimeClasspath
 tech.pegasys:jc-kzg-4844:1.0.0=integrationTestRuntimeClasspath,runtimeClasspath,testRuntimeClasspath
-empty=annotationProcessor,compiledContracts,integrationTestAnnotationProcessor,libcore,shadow,testAnnotationProcessor,toolkitProtoDefinitions
+empty=annotationProcessor,compiledContracts,integrationTestAnnotationProcessor,shadow,testAnnotationProcessor
