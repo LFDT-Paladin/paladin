@@ -2,6 +2,7 @@
 checkstyle = "13.11.0"
 guava = "33.8.0-jre"
 jackson = "2.23.0"
+jgit = "6.10.1.202505221210-r"
 junit = "5.9.3"
 spotless = "6.25.0"
 
@@ -9,6 +10,7 @@ spotless = "6.25.0"
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
 jackson-datatype-jsr310 = { module = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310", version.ref = "jackson" }
+jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version.ref = "jgit" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 

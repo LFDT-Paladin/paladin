@@ -10,6 +10,9 @@ buildscript {
             classpath(coreLibs.log4j.core) {
                 because 'CVE-2026-49844: earlier log4j versions encode non-finite floating-point values incorrectly when serializing a MapMessage to JSON'
             }
+            classpath(penteLibs.plexus.utils) {
+                because 'CVE-2025-67030: earlier plexus-utils versions allow directory traversal when extracting files'
+            }
         }
     }
 }
@@ -131,6 +134,9 @@ dependencies {
         }
         implementation(penteLibs.opentelemetry.api) {
             because 'CVE-2026-118259, CVE-2026-45292: earlier OpenTelemetry versions allow a denial of service through W3C tracestate and baggage parsing'
+        }
+        implementation(penteLibs.snappy.java) {
+            because 'CVE-2026-93451, CVE-2026-108106, CVE-2026-116590: earlier snappy-java versions can overflow, exhaust memory or crash the JVM on malformed input'
         }
         implementation(penteLibs.vertx.core) {
             because 'CVE-2026-6860, CVE-2026-1002: earlier Vert.x versions allow a denial of service through the SNI SslContext and static file caches'
