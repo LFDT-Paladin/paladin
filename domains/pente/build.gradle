@@ -5,6 +5,13 @@ buildscript {
         lockAllConfigurations()
         lockMode = LockMode.STRICT
     }
+    dependencies {
+        constraints {
+            classpath(coreLibs.log4j.core) {
+                because 'CVE-2026-49844: earlier log4j versions encode non-finite floating-point values incorrectly when serializing a MapMessage to JSON'
+            }
+        }
+    }
 }
 
 plugins {
@@ -121,6 +128,12 @@ dependencies {
     constraints {
         implementation(penteLibs.guava) {
             because 'CVE-2026-102554: earlier Guava versions allow a denial of service through deserialization'
+        }
+        implementation(penteLibs.opentelemetry.api) {
+            because 'CVE-2026-118259, CVE-2026-45292: earlier OpenTelemetry versions allow a denial of service through W3C tracestate and baggage parsing'
+        }
+        implementation(penteLibs.vertx.core) {
+            because 'CVE-2026-6860, CVE-2026-1002: earlier Vert.x versions allow a denial of service through the SNI SslContext and static file caches'
         }
     }
 

@@ -36,7 +36,7 @@ subprojects {
     }
 
     checkstyle {
-        toolVersion = '10.21.4'
+        toolVersion = sdkLibs.versions.checkstyle.get()
         configFile = rootProject.file('sdk/java/config/checkstyle/checkstyle.xml')
         maxWarnings = 0
     }
@@ -47,6 +47,12 @@ subprojects {
     }
 
     dependencies {
+        constraints {
+            checkstyle(sdkLibs.guava) {
+                because 'CVE-2026-102554: earlier Guava versions allow a denial of service through deserialization'
+            }
+        }
+
         testImplementation platform(sdkLibs.junit.bom)
         testImplementation sdkLibs.junit.jupiter
     }
