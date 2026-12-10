@@ -1,3 +1,4 @@
+import javax.inject.Inject
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.TimeZone
@@ -6,9 +7,13 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
 import org.gradle.process.ExecResult
 
-class DockerCompose extends DefaultTask {
+abstract class DockerCompose extends DefaultTask {
+
+    @Inject
+    abstract ExecOperations getExecOperations()
 
     @InputFiles
     List<File> composeFiles = []
@@ -61,7 +66,7 @@ class DockerCompose extends DefaultTask {
     void exec() {
         startTime = new Date()
         List<String> cmd = [*dockerCommand(), *args]
-        ExecResult execResult = project.exec { commandLine cmd }
+        ExecResult execResult = execOperations.exec { commandLine cmd }
         if (execResult.exitValue != 0) {
             println "\nDocker command failed: '${cmd}'"
             dumpLogs("build/docker-compose.log")

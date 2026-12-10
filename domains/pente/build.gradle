@@ -105,6 +105,7 @@ dependencies {
 
     testImplementation platform('org.junit:junit-bom:5.9+')
     testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testImplementation 'org.mockito:mockito-core:5.12+'
     testImplementation 'org.slf4j:slf4j-reload4j:2.0+'
     testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.18.9'

@@ -1,3 +1,4 @@
+import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.FileTree
 import org.gradle.api.tasks.Input
@@ -6,9 +7,13 @@ import org.gradle.api.tasks.Nested
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputFiles
 import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
 import org.gradle.process.ExecSpec
 
-class ProtoCompile extends DefaultTask {
+abstract class ProtoCompile extends DefaultTask {
+
+    @Inject
+    abstract ExecOperations getExecOperations()
 
     private final String protoc = 'protoc'
 
@@ -68,7 +73,7 @@ class ProtoCompile extends DefaultTask {
 
         Plugins plugins = this.plugins
 
-        project.exec { spec ->
+        execOperations.exec { spec ->
             commandLine cmd
             if (path != null) {
                 environment 'PATH', path
