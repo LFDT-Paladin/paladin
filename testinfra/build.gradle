@@ -16,14 +16,11 @@
 task besuBootstrapTool(type: Exec) {
     // Only build if the image doesn't exist
     onlyIf {
-        def result = exec {
-            executable "docker"
-            args "image", "inspect", "paladin/besu_bootstrap"
-            ignoreExitValue true
-            standardOutput OutputStream.nullOutputStream()
-            errorOutput OutputStream.nullOutputStream()
-        }
-        
+        def result = providers.exec {
+            commandLine "docker", "image", "inspect", "paladin/besu_bootstrap"
+            ignoreExitValue = true
+        }.result.get()
+
         if (result.exitValue != 0) {
             println "Docker image paladin/besu_bootstrap not found, building..."
             return true

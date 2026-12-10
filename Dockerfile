@@ -93,6 +93,8 @@ WORKDIR /app
 
 # Initialize gradle and build tasks
 COPY build.gradle settings.gradle ./
+# Gradle won't configure a project whose directory is missing, and each stage only copies in the projects it builds
+RUN mkdir -p $(sed -n -e "s/^include '\([a-z][^']*\)'$/\1/p" -e "s/.*projectDir = file('\([^']*\)')$/\1/p" settings.gradle | tr ':' '/')
 COPY buildSrc buildSrc
 RUN gradle --no-daemon --parallel :buildSrc:jar
 
