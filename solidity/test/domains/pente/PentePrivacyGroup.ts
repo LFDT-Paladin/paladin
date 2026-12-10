@@ -6,8 +6,8 @@ import {
   Signer,
   TypedDataEncoder,
 } from "ethers";
-import hre from "hardhat";
-import { PentePrivacyGroup } from "../../../typechain-types";
+import { ethers, networkConfig } from "../../helpers/network";
+import type { PentePrivacyGroup } from "../../../typechain-types";
 const abiCoder = AbiCoder.defaultAbiCoder();
 
 enum PenteConfigID {
@@ -31,7 +31,7 @@ export async function newTransitionEIP712(
   const domain = {
     name: "pente",
     version: "0.0.1",
-    chainId: hre.network.config.chainId,
+    chainId: networkConfig.chainId,
     verifyingContract: await privacyGroup.getAddress(),
   };
   const types = {
@@ -59,7 +59,7 @@ export async function newTransitionEIP712(
 describe("PentePrivacyGroup", function () {
   async function pentePrivacyGroupSetup(options?: { externalCalls: boolean }) {
     const [deployer, endorser1, endorser2, endorser3] =
-      await hre.ethers.getSigners();
+      await ethers.getSigners();
 
     const configType: PenteConfigID = PenteConfigID.Endorsement_V0;
     const configTypeBytes = "0x" + configType.toString(16).padStart(8, "0");
@@ -75,13 +75,13 @@ describe("PentePrivacyGroup", function () {
     const configBytes = concat([configTypeBytes, config]);
 
     // Deploy the factory implementation
-    const PenteFactoryImpl = await hre.ethers.getContractFactory("PenteFactory");
+    const PenteFactoryImpl = await ethers.getContractFactory("PenteFactory");
     const penteFactoryImpl = await (
       await PenteFactoryImpl.connect(deployer).deploy()
     ).waitForDeployment();
 
     // Deploy the factory proxy with initialize calldata
-    const ERC1967Proxy = await hre.ethers.getContractFactory("ERC1967Proxy");
+    const ERC1967Proxy = await ethers.getContractFactory("ERC1967Proxy");
     const initData = PenteFactoryImpl.interface.encodeFunctionData("initialize");
     const proxy = await (
       await ERC1967Proxy.connect(deployer).deploy(
@@ -114,7 +114,7 @@ describe("PentePrivacyGroup", function () {
     expect(deployEvent?.args.toObject()["txId"]).to.equal(deployTxId);
     expect(deployEvent?.args.toObject()["config"]).to.equal(configBytes);
     const privacyGroupAddress = deployEvent?.args.toObject()["instance"];
-    const privacyGroup = await hre.ethers.getContractAt(
+    const privacyGroup = await ethers.getContractAt(
       "PentePrivacyGroup",
       privacyGroupAddress
     );
@@ -127,7 +127,7 @@ describe("PentePrivacyGroup", function () {
   }
 
   const randBytes32 = () =>
-    "0x" + Buffer.from(hre.ethers.randomBytes(32)).toString("hex");
+    "0x" + Buffer.from(ethers.randomBytes(32)).toString("hex");
 
   it("successful transitions with full endorsement", async function () {
     const { privacyGroup, endorsers } = await pentePrivacyGroupSetup();
@@ -196,7 +196,7 @@ describe("PentePrivacyGroup", function () {
 
   it("successful transitions with approval delegation", async function () {
     const { privacyGroup, endorsers } = await pentePrivacyGroupSetup();
-    const [otherSigner] = await hre.ethers.getSigners();
+    const [otherSigner] = await ethers.getSigners();
 
     const stateSet1 = [randBytes32(), randBytes32(), randBytes32()];
     const info1 = [randBytes32()];
@@ -437,8 +437,8 @@ describe("PentePrivacyGroup", function () {
   it("successful transition with external call", async function () {
     const { privacyGroup, endorsers } = await pentePrivacyGroupSetup();
 
-    const [deployer, other] = await hre.ethers.getSigners();
-    const ERC20 = await hre.ethers.getContractFactory("ERC20Simple");
+    const [deployer, other] = await ethers.getSigners();
+    const ERC20 = await ethers.getContractFactory("ERC20Simple");
     const erc20 = await ERC20.deploy("COIN", "COIN");
     await erc20.mint(deployer, 100);
     await erc20.approve(await privacyGroup.getAddress(), 100);
@@ -490,8 +490,8 @@ describe("PentePrivacyGroup", function () {
       externalCalls: false,
     });
 
-    const [deployer, other] = await hre.ethers.getSigners();
-    const ERC20 = await hre.ethers.getContractFactory("ERC20Simple");
+    const [deployer, other] = await ethers.getSigners();
+    const ERC20 = await ethers.getContractFactory("ERC20Simple");
     const erc20 = await ERC20.deploy("COIN", "COIN");
     await erc20.mint(deployer, 100);
     await erc20.approve(await privacyGroup.getAddress(), 100);

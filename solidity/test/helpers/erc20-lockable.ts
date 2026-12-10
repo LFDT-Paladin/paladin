@@ -1,5 +1,5 @@
 import type { ContractTransactionResponse, Signer } from "ethers";
-import { ethers } from "hardhat";
+import { ethers } from "./network";
 import type { ERC20Lockable } from "../../typechain-types";
 
 export const ERC20_CREATE_LOCK_INPUTS_TYPE =

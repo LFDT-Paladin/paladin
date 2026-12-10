@@ -13,11 +13,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { SignerWithAddress } from '@nomicfoundation/hardhat-ethers/signers';
+import type { HardhatEthersSigner as SignerWithAddress } from '@nomicfoundation/hardhat-ethers/types';
 import { expect } from 'chai';
 import { ContractTransactionResponse, EventLog } from 'ethers';
-import hre from 'hardhat';
-import { IdentityRegistry } from '../../typechain-types/contracts/registry';
+import { ethers } from '../helpers/network';
+import type { IdentityRegistry } from '../../typechain-types/contracts/registry';
 
 /**
  * Test design
@@ -57,8 +57,8 @@ describe('Identity Registry', () => {
   let identity_a_b_hash: string;
 
   before(async () => {
-    [root_account, account_a, account_b, account_a_a, account_a_b, other_account] = await hre.ethers.getSigners();
-    const IdentityRegistry = await hre.ethers.getContractFactory('IdentityRegistry');
+    [root_account, account_a, account_b, account_a_a, account_a_b, other_account] = await ethers.getSigners();
+    const IdentityRegistry = await ethers.getContractFactory('IdentityRegistry');
     identityRegistry = await IdentityRegistry.connect(root_account).deploy(false);
     await identityRegistry.waitForDeployment();
   });
@@ -66,7 +66,7 @@ describe('Identity Registry', () => {
   it('Root Identity', async () => {
     // Root identity is established as part of the smart contract deployment, name 'root' owned by root_account
     const rootIdentity = await identityRegistry.getRootIdentity();
-    expect(rootIdentity.parent).to.equal(hre.ethers.ZeroHash);
+    expect(rootIdentity.parent).to.equal(ethers.ZeroHash);
     expect(rootIdentity.children.length).to.equal(0);
     expect(rootIdentity.name).to.equal('root');
     expect(rootIdentity.owner).to.equal(root_account);
@@ -74,19 +74,19 @@ describe('Identity Registry', () => {
 
   it('Register identities', async () => {
     // Owner of root identity registers child identity "identity-a" and sets the ownership to account_a
-    const transaction1 = await identityRegistry.connect(root_account).registerIdentity(hre.ethers.ZeroHash, 'identity-a', account_a);
+    const transaction1 = await identityRegistry.connect(root_account).registerIdentity(ethers.ZeroHash, 'identity-a', account_a);
     const event1 = await getEvent(transaction1);
     expect(event1?.fragment.name).to.equal('IdentityRegistered');
-    expect(event1?.args[0]).to.equal(hre.ethers.ZeroHash);
+    expect(event1?.args[0]).to.equal(ethers.ZeroHash);
     expect(event1?.args[2]).to.equal('identity-a');
     expect(event1?.args[3]).to.equal(account_a);
     identity_a_hash = event1?.args[1];
 
     // Owner of root identity registers child identity "identity-b" and sets the ownership to account_b
-    const transaction2 = await identityRegistry.connect(root_account).registerIdentity(hre.ethers.ZeroHash, 'identity-b', account_b);
+    const transaction2 = await identityRegistry.connect(root_account).registerIdentity(ethers.ZeroHash, 'identity-b', account_b);
     const event2 = await getEvent(transaction2);
     expect(event2?.fragment.name).to.equal('IdentityRegistered');
-    expect(event2?.args[0]).to.equal(hre.ethers.ZeroHash);
+    expect(event2?.args[0]).to.equal(ethers.ZeroHash);
     expect(event2?.args[2]).to.equal('identity-b');
     expect(event2?.args[3]).to.equal(account_b);
     identity_b_hash = event2?.args[1];
@@ -123,7 +123,7 @@ describe('Identity Registry', () => {
     // identity-a must have identity-a-a and identity-a-b as children, and the root identity as parent
     const identity_a = await identityRegistry.getIdentity(rootIdentity.children[0]);
     expect(identity_a.name).to.equal('identity-a');
-    expect(identity_a.parent).to.equal(hre.ethers.ZeroHash);
+    expect(identity_a.parent).to.equal(ethers.ZeroHash);
     expect(identity_a.children.length).to.equal(2);
     expect(identity_a.children[0]).to.equal(identity_a_a_hash);
     expect(identity_a.children[1]).to.equal(identity_a_b_hash);
@@ -131,7 +131,7 @@ describe('Identity Registry', () => {
     // identity-b must have no children and the root identity as parent
     const identity_b = await identityRegistry.getIdentity(rootIdentity.children[1]);
     expect(identity_b.name).to.equal('identity-b');
-    expect(identity_b.parent).to.equal(hre.ethers.ZeroHash);
+    expect(identity_b.parent).to.equal(ethers.ZeroHash);
     expect(identity_b.children.length).to.equal(0);
 
     // identity-a-a must have no children and identity-a as parent
@@ -149,7 +149,7 @@ describe('Identity Registry', () => {
 
   it('Permission checking for root identity', async () => {
     // Only the owner of the identity should be allowed to add child identities
-    await expect(identityRegistry.connect(other_account).registerIdentity(hre.ethers.ZeroHash, 'identity_x', other_account)).to.be.revertedWith('Forbidden')
+    await expect(identityRegistry.connect(other_account).registerIdentity(ethers.ZeroHash, 'identity_x', other_account)).to.be.revertedWith('Forbidden')
   });
 
   it('Permission checking for identity-a and identity-b', async () => {
@@ -175,19 +175,19 @@ describe('Identity Registry', () => {
 
   it('Should not allow registration of identities with empty string', async () => {
     // Attempt to register an identity with name set to empty string
-    await expect(identityRegistry.connect(root_account).registerIdentity(hre.ethers.ZeroHash, '', other_account)).to.be.revertedWith('Name cannot be empty')
+    await expect(identityRegistry.connect(root_account).registerIdentity(ethers.ZeroHash, '', other_account)).to.be.revertedWith('Name cannot be empty')
   });
 
   it('Set properties on root and identity-a', async () => {
     // Set property key="key-root-1" value="value-root-1" on root identity using owner root_account
-    await expect(identityRegistry.connect(root_account).setIdentityProperty(hre.ethers.ZeroHash, 'key-root-1', 'value-root-1'))
+    await expect(identityRegistry.connect(root_account).setIdentityProperty(ethers.ZeroHash, 'key-root-1', 'value-root-1'))
       .to.emit(identityRegistry, 'PropertySet')
-      .withArgs(hre.ethers.ZeroHash, 'key-root-1', 'value-root-1');
+      .withArgs(ethers.ZeroHash, 'key-root-1', 'value-root-1');
 
     // Set property key="key-root-2" value="value-root-2" on root identity using owner root_account
-    await expect(identityRegistry.connect(root_account).setIdentityProperty(hre.ethers.ZeroHash, 'key-root-2', 'value-root-2'))
+    await expect(identityRegistry.connect(root_account).setIdentityProperty(ethers.ZeroHash, 'key-root-2', 'value-root-2'))
       .to.emit(identityRegistry, 'PropertySet')
-      .withArgs(hre.ethers.ZeroHash, 'key-root-2', 'value-root-2');
+      .withArgs(ethers.ZeroHash, 'key-root-2', 'value-root-2');
 
     // Set property key="key-identity-a-1" value="value-identity-a-1" on identity-a using owner account_a
     await expect(identityRegistry.connect(account_a).setIdentityProperty(identity_a_hash, 'key-identity-a-1', 'value-identity-a-1'))
@@ -202,11 +202,11 @@ describe('Identity Registry', () => {
 
   it('Lookup property values by key', async () => {
     // Property key="key-root-1" must have value="value-root-1" on root identity
-    const transaction1 = await identityRegistry.getIdentityPropertyValueByName(hre.ethers.ZeroHash, 'key-root-1');
+    const transaction1 = await identityRegistry.getIdentityPropertyValueByName(ethers.ZeroHash, 'key-root-1');
     expect(transaction1).to.equal('value-root-1');
 
     // Property key="key-root-2" must have value="value-root-2" on root identity
-    const transaction2 = await identityRegistry.getIdentityPropertyValueByName(hre.ethers.ZeroHash, 'key-root-2');
+    const transaction2 = await identityRegistry.getIdentityPropertyValueByName(ethers.ZeroHash, 'key-root-2');
     expect(transaction2).to.equal('value-root-2');
 
     // Property key="key-identity-a-1" must have value="value-identity-a-1" on identity-a
@@ -220,16 +220,16 @@ describe('Identity Registry', () => {
 
   it('List properties', async () => {
     // Get property key hashes for root identity
-    const transaction1 = await identityRegistry.listIdentityPropertyHashes(hre.ethers.ZeroHash);
+    const transaction1 = await identityRegistry.listIdentityPropertyHashes(ethers.ZeroHash);
     expect(transaction1.length).to.equal(2);
 
     // Get property key="key-root-1" using retreived key hash
-    const transaction2 = await identityRegistry.getIdentityPropertyByHash(hre.ethers.ZeroHash, transaction1[0]);
+    const transaction2 = await identityRegistry.getIdentityPropertyByHash(ethers.ZeroHash, transaction1[0]);
     expect(transaction2[0]).to.equal('key-root-1');
     expect(transaction2[1]).to.equal('value-root-1');
 
     // Get property key="key-root-2" using retreived key hash
-    const transaction3 = await identityRegistry.getIdentityPropertyByHash(hre.ethers.ZeroHash, transaction1[1]);
+    const transaction3 = await identityRegistry.getIdentityPropertyByHash(ethers.ZeroHash, transaction1[1]);
     expect(transaction3[0]).to.equal('key-root-2');
     expect(transaction3[1]).to.equal('value-root-2');
 
@@ -250,7 +250,7 @@ describe('Identity Registry', () => {
 
   it('Check only identity owner can set properties', async () => {
     // Attempt to set property on root identity owned by root_account using other_account
-    await expect(identityRegistry.connect(other_account).setIdentityProperty(hre.ethers.ZeroHash, 'key-x', 'value-x'))
+    await expect(identityRegistry.connect(other_account).setIdentityProperty(ethers.ZeroHash, 'key-x', 'value-x'))
       .to.be.revertedWith('Forbidden');
 
     // Attempt to set property on identity-b owned by account_b using other_account
@@ -260,18 +260,18 @@ describe('Identity Registry', () => {
 
   it('Should allow properties to be updated', async () => {
     // Update property key="key-root-1" setting value="updated" on root identity using root_account
-    await expect(identityRegistry.connect(root_account).setIdentityProperty(hre.ethers.ZeroHash, 'key-root-1', 'updated'))
+    await expect(identityRegistry.connect(root_account).setIdentityProperty(ethers.ZeroHash, 'key-root-1', 'updated'))
       .to.emit(identityRegistry, 'PropertySet')
-      .withArgs(hre.ethers.ZeroHash, 'key-root-1', 'updated');
+      .withArgs(ethers.ZeroHash, 'key-root-1', 'updated');
 
     // Check value is updated
-    const transaction2 = await identityRegistry.getIdentityPropertyValueByName(hre.ethers.ZeroHash, 'key-root-1');
+    const transaction2 = await identityRegistry.getIdentityPropertyValueByName(ethers.ZeroHash, 'key-root-1');
     expect(transaction2).to.equal('updated');
   });
 
   it('Properties should be available to all identities', async () => {
     // Access property in root identity from other_account
-    const transaction1 = await identityRegistry.connect(other_account).getIdentityPropertyValueByName(hre.ethers.ZeroHash, 'key-root-1');
+    const transaction1 = await identityRegistry.connect(other_account).getIdentityPropertyValueByName(ethers.ZeroHash, 'key-root-1');
     expect(transaction1).to.equal('updated');
 
     // Access property in identity-a identity from other_account
@@ -281,13 +281,13 @@ describe('Identity Registry', () => {
 
   it('Should not allow empty string name properties', async () => {
     // Attempt to set a property on root identity with name="" using root_account
-    await expect(identityRegistry.connect(root_account).setIdentityProperty(hre.ethers.ZeroHash, '', 'value'))
+    await expect(identityRegistry.connect(root_account).setIdentityProperty(ethers.ZeroHash, '', 'value'))
       .to.be.revertedWith('Name cannot be empty');
   });
 
   it('Ensure there siblings have unique names', async () => {
     // Attempt to register a new child identity with repeated name
-    await expect(identityRegistry.connect(root_account).registerIdentity(hre.ethers.ZeroHash, 'identity-a', other_account))
+    await expect(identityRegistry.connect(root_account).registerIdentity(ethers.ZeroHash, 'identity-a', other_account))
       .to.be.revertedWith('Name already taken');
   });
 
@@ -314,8 +314,8 @@ describe('Rootless Identity Registry', () => {
   let identity_b_hash: string;
 
   before(async () => {
-    [deployer_account, account_a, account_b, account_a_a, account_a_b, other_account] = await hre.ethers.getSigners();
-    const IdentityRegistry = await hre.ethers.getContractFactory('IdentityRegistry');
+    [deployer_account, account_a, account_b, account_a_a, account_a_b, other_account] = await ethers.getSigners();
+    const IdentityRegistry = await ethers.getContractFactory('IdentityRegistry');
     identityRegistry = await IdentityRegistry.connect(deployer_account).deploy(true);
     await identityRegistry.waitForDeployment();
   });
@@ -323,7 +323,7 @@ describe('Rootless Identity Registry', () => {
   it('Rootless Identity', async () => {
   // Rootless identity is established as part of the smart contract deployment when rootless is set to true, name 'root' owned by no one
     const rootIdentity = await identityRegistry.getRootIdentity();
-    expect(rootIdentity.parent).to.equal(hre.ethers.ZeroHash);
+    expect(rootIdentity.parent).to.equal(ethers.ZeroHash);
     expect(rootIdentity.children.length).to.equal(0);
     expect(rootIdentity.name).to.equal('root');
     expect(rootIdentity.owner).to.equal('0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF');
@@ -331,19 +331,19 @@ describe('Rootless Identity Registry', () => {
 
   it('Self-register identities', async () => {
     // account_a is allowed to register child identity "identity-a" and sets the ownership to account_a, assuming no one else has registered it
-    const transaction1 = await identityRegistry.connect(account_a).registerIdentity(hre.ethers.ZeroHash, 'identity-a', account_a);
+    const transaction1 = await identityRegistry.connect(account_a).registerIdentity(ethers.ZeroHash, 'identity-a', account_a);
     const event1 = await getEvent(transaction1);
     expect(event1?.fragment.name).to.equal('IdentityRegistered');
-    expect(event1?.args[0]).to.equal(hre.ethers.ZeroHash);
+    expect(event1?.args[0]).to.equal(ethers.ZeroHash);
     expect(event1?.args[2]).to.equal('identity-a');
     expect(event1?.args[3]).to.equal(account_a);
     identity_a_hash = event1?.args[1];
 
     // account_b is allowed to register child identity "identity-b" and sets the ownership to account_b, assuming no one else has registered it
-    const transaction2 = await identityRegistry.connect(account_b).registerIdentity(hre.ethers.ZeroHash, 'identity-b', account_b);
+    const transaction2 = await identityRegistry.connect(account_b).registerIdentity(ethers.ZeroHash, 'identity-b', account_b);
     const event2 = await getEvent(transaction2);
     expect(event2?.fragment.name).to.equal('IdentityRegistered');
-    expect(event2?.args[0]).to.equal(hre.ethers.ZeroHash);
+    expect(event2?.args[0]).to.equal(ethers.ZeroHash);
     expect(event2?.args[2]).to.equal('identity-b');
     expect(event2?.args[3]).to.equal(account_b);
     identity_b_hash = event2?.args[1];
@@ -357,11 +357,11 @@ describe('Rootless Identity Registry', () => {
     expect(identity_b.owner).to.equal(account_b);
 
     // Confirm identity-b cannot be registered again at the root now that it is taken
-    await expect(identityRegistry.connect(account_a).registerIdentity(hre.ethers.ZeroHash, 'identity-b', account_b))
+    await expect(identityRegistry.connect(account_a).registerIdentity(ethers.ZeroHash, 'identity-b', account_b))
       .to.be.revertedWith('Name already taken');
 
     // Confirm identity-a cannot be registered again at the root now that it is taken
-    await expect(identityRegistry.connect(account_b).registerIdentity(hre.ethers.ZeroHash, 'identity-a', account_a))
+    await expect(identityRegistry.connect(account_b).registerIdentity(ethers.ZeroHash, 'identity-a', account_a))
       .to.be.revertedWith('Name already taken');
   });
 });
