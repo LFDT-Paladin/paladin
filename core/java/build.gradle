@@ -114,6 +114,8 @@ dependencies {
     implementation coreLibs.jackson.dataformat.yaml
 
     implementation coreLibs.log4j.core
+    // Plugins share core's SLF4J, so this routes their SLF4J logging into log4j too.
+    implementation coreLibs.log4j.slf4j2.impl
 
     testImplementation project(path: ":core:go", configuration: "libcore")
     testImplementation project(path: ":toolkit:go", configuration: "libstarter")
@@ -126,6 +128,7 @@ dependencies {
 
     testImplementation platform(coreLibs.junit.bom)
     testImplementation coreLibs.junit.jupiter
+    testRuntimeOnly coreLibs.junit.platform.launcher
     testImplementation project(path: ':toolkit:go', configuration: 'libstarter')
     testImplementation coreLibs.jsonassert
 
