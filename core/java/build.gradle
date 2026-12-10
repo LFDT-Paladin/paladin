@@ -5,6 +5,16 @@ buildscript {
         lockAllConfigurations()
         lockMode = LockMode.STRICT
     }
+    dependencies {
+        constraints {
+            classpath(coreLibs.log4j.core) {
+                because 'CVE-2026-49844: earlier log4j versions encode non-finite floating-point values incorrectly when serializing a MapMessage to JSON'
+            }
+            classpath(coreLibs.plexus.utils) {
+                because 'CVE-2025-67030: earlier plexus-utils versions allow directory traversal when extracting files'
+            }
+        }
+    }
 }
 
 plugins {
