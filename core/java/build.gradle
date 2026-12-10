@@ -99,22 +99,6 @@ test {
     systemProperty "jna.library.path", file("${rootDir}/core/go/build/libs").absolutePath + ":" + file("${rootDir}/toolkit/go/build/libs").absolutePath
 }
 
-configurations {
-    // Resolvable configurations
-    toolkitProtoDefinitions {
-        canBeConsumed = false
-        canBeResolved = true
-    }
-    libcore {
-        canBeConsumed = false
-        canBeResolved = true
-    }
-    libstarter {
-        canBeConsumed = false
-        canBeResolved = true
-    }
-}
-
 dependencies {
     constraints {
         implementation(coreLibs.guava) {
@@ -132,8 +116,6 @@ dependencies {
     implementation coreLibs.log4j.core
     // Plugins share core's SLF4J, so this routes their SLF4J logging into log4j too.
     implementation coreLibs.log4j.slf4j2.impl
-
-    toolkitProtoDefinitions project(path: ":toolkit:proto", configuration: "protoDefinitions")
 
     testImplementation project(path: ":core:go", configuration: "libcore")
     testImplementation project(path: ":toolkit:go", configuration: "libstarter")
