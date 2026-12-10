@@ -2,7 +2,7 @@ module github.com/LFDT-Paladin/paladin/toolkit
 
 go 1.26.0
 
-toolchain go1.26.8
+toolchain go1.26.12
 
 require (
 	github.com/Code-Hex/go-generics-cache v1.5.1
@@ -37,7 +37,6 @@ require (
 	github.com/dchest/blake512 v1.0.0 // indirect
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.0 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
-	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/hyperledger-firefly/common v1.6.2 // indirect
 	github.com/hyperledger/firefly-common v1.5.9 // indirect
 	github.com/hyperledger/firefly-signer v1.1.22 // indirect

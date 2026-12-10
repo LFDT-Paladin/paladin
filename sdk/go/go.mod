@@ -2,7 +2,7 @@ module github.com/LFDT-Paladin/paladin/sdk/go
 
 go 1.26.0
 
-toolchain go1.26.8
+toolchain go1.26.12
 
 require (
 	github.com/LFDT-Paladin/paladin/common/go v0.0.0-00010101000000-000000000000
@@ -21,6 +21,7 @@ require (
 
 require (
 	github.com/docker/go-units v0.5.0 // indirect
+	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/hyperledger-firefly/common v1.6.2 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
