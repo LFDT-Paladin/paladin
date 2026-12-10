@@ -15,12 +15,12 @@
     "@types/ws": "^8.18.0",
     "copy-file": "^11.0.0",
     "node-fetch": "^3.3.2",
-    "tar": "^7.4.3",
+    "tar": "^8.1.7",
     "typescript": "^5.6.3"
   },
   "dependencies": {
     "uuid": "^11.0.2",
-    "ws": "^8.18.1"
+    "ws": "^8.23.2"
   },
   "peerDependencies": {
     "axios": "^1.7.7",
@@ -28,5 +28,10 @@
   },
   "repository": {
     "url": "https://github.com/LFDT-Paladin/paladin"
+  },
+  "overrides": {
+    "ethers": {
+      "ws": "$ws"
+    }
   }
 }
