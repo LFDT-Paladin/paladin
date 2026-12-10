@@ -1067,6 +1067,10 @@ func TestCheckTransactionCompletedWithCompletion(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		err = dbTX.DB(ctx).WithContext(ctx).Table("public_txns").Where(`"pub_txn_id" = ?`, dbPublicTx.PublicTxnID).Update("completed", true).Error
+		if err != nil {
+			return err
+		}
 		return dbTX.DB(ctx).WithContext(ctx).Table("public_txn_bindings").Create(&DBPublicTxnBinding{
 			PublicTxnID:     dbPublicTx.PublicTxnID,
 			Transaction:     testTxID,
@@ -1610,6 +1614,10 @@ func TestUpdateTransactionAlreadyCompleted(t *testing.T) {
 			return err
 		}
 		pubTxnID = dbTx.PublicTxnID
+		err = dbTX.DB(ctx).WithContext(ctx).Table("public_txns").Where(`"pub_txn_id" = ?`, pubTxnID).Update("completed", true).Error
+		if err != nil {
+			return err
+		}
 		binding := &DBPublicTxnBinding{
 			PublicTxnID:     pubTxnID,
 			Transaction:     txID,
