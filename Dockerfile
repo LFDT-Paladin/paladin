@@ -3,7 +3,7 @@ ARG JAVA_VERSION=21.0.4+7
 ARG NODE_VERSION=26.13.1
 ARG PROTO_VERSION=28.2
 ARG GO_VERSION=1.26.8
-ARG GO_MIGRATE_VERSION=4.18.3
+ARG GO_MIGRATE_VERSION=4.20.1
 ARG GRADLE_VERSION=8.5
 ARG WASMER_VERSION=4.3.7
 
@@ -150,11 +150,14 @@ ARG GO_MIGRATE_VERSION
 ENV GOTOOLCHAIN=go${GO_VERSION}
 
 # Build DB migration tool from source, to build with consistent go version
+# Only the file source and the Postgres and SQLite drivers are built, as those are all that can migrate a Paladin
+# database. Of what remains, migrate's release lags the fixes in x/crypto and x/text.
 RUN mkdir -p /build/go-migrate && \
     curl -sLo - https://github.com/golang-migrate/migrate/archive/refs/tags/v${GO_MIGRATE_VERSION}.tar.gz | \
     tar -C /build/go-migrate -xzf - && \
     cd /build/go-migrate/migrate-${GO_MIGRATE_VERSION} && \
-    make && \
+    go get golang.org/x/crypto@v0.61.0 golang.org/x/text@v0.45.0 && \
+    make build SOURCE=file DATABASE="postgres pgx5 sqlite" && \
     mv /build/go-migrate/migrate-${GO_MIGRATE_VERSION}/migrate /build/migrate
 
 # Stage 4: Pull together runtime
