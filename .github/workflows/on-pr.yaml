@@ -1,15 +1,14 @@
 name: Build (PR)
 permissions:
-  contents: write
-  packages: write
-  id-token: write
+  contents: read
 
 on:
   pull_request:
+  merge_group:
 
 # Ensure this workflow only runs for the most recent commit of a pull-request
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

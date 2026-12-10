@@ -1,5 +1,23 @@
 # Paladin
 
+> [!CAUTION]
+> **Security advisory: BN254 curve (6 December 2026)**
+>
+> The Ethereum Foundation has [warned](https://blog.ethereum.org/2026/12/06/bn254-security-warning) that all communities should create a migration plan to move away from the BN254 elliptic curve, to stronger curves (such as BLS12-381).
+>
+> Paladin is a pluggable wallet/vault technology, and as such has **no exposure to this advisory** in its core operation.
+> 
+> Ethereum privacy-preserving smart contracts on-chain, and the corresponding wallet domain modules for Paladin, choose their own cryptography as follows:
+>
+> - Domain modules **not affected**, which have no utilization of BN254 are:
+>     - NOTO ✅ - uses only standard Ethereum core cryptography
+>     - PENTE ✅ - uses only standard Ethereum core cryptography
+> 
+> - Domain modules **potentially affected**, for which consideration should be applied:
+>     - RAILGUN ⚠️ - uses BN254 as directly highlighted in the EF advisory
+>     - ZETO ⚠️ - uses BN254 in existing modular Zero Knowledge Proof (ZKP) circuit templates
+>     - PANURUS ⚠️ - supports both BN254 (affected) and BLS12-381 (unaffected)
+
 Paladin brings true programmable privacy to the world's most popular smart contract platform.
 
 ![Paladin](doc-site/docs/images/paladin_overview.svg)
