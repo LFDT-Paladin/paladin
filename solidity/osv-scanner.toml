@@ -1,3 +1,55 @@
 [[IgnoredVulns]]
 id = "GHSA-848j-6mx2-7j84"
-reason = "elliptic is pulled in only by devDependencies (the Hardhat toolchain's ethers@5 dependencies, used to run the contract tests and gas reporting) and is not part of the compiled contracts or anything else this package publishes. No fixed version exists upstream for this advisory (affects all published elliptic versions)."
+reason = "elliptic is pulled in only by devDependencies (@iden3/js-merkletree's @ethersproject/abi dependency, and @lfdecentralizedtrust/zeto-contracts' @openzeppelin/hardhat-upgrades dependency via ethereumjs-util, which Zeto incorrectly lists as a runtime dependency instead of a devDependency), used to run the contract tests, and is not part of the compiled contracts or anything else this package publishes. Its flaw is in ECDSA signing, and nothing in the test run signs with it: @iden3/js-merkletree only uses @ethersproject/abi and @ethersproject/keccak256, and test transactions are signed by ethers v6 and the Hardhat network. No fixed version exists upstream for this advisory (affects all published elliptic versions)."
+
+[[IgnoredVulns]]
+id = "GHSA-pxg6-pf52-xh8x"
+reason = "cookie is only reachable through Hardhat 2's Sentry telemetry (@sentry/node), installed because @lfdecentralizedtrust/zeto-contracts incorrectly lists @openzeppelin/hardhat-upgrades (which needs Hardhat 2) as a runtime dependency; it is only used by Zeto's own Hardhat config, deploy script and tests, so it belongs in Zeto's devDependencies. This package runs Hardhat 3 and never loads that plugin, so Hardhat 2 and cookie are never executed."
+
+[[IgnoredVulns]]
+id = "GHSA-ph9p-34f9-6g65"
+reason = "tmp is only reachable through Hardhat 2's solc dependency, installed because @lfdecentralizedtrust/zeto-contracts incorrectly lists @openzeppelin/hardhat-upgrades (which needs Hardhat 2) as a runtime dependency; it is only used by Zeto's own Hardhat config, deploy script and tests, so it belongs in Zeto's devDependencies. This package runs Hardhat 3 and never loads that plugin, so Hardhat 2, its solc and tmp are never executed."
+
+[[IgnoredVulns]]
+id = "GHSA-52f5-9888-hmc6"
+reason = "tmp is only reachable through Hardhat 2's solc dependency, installed because @lfdecentralizedtrust/zeto-contracts incorrectly lists @openzeppelin/hardhat-upgrades (which needs Hardhat 2) as a runtime dependency; it is only used by Zeto's own Hardhat config, deploy script and tests, so it belongs in Zeto's devDependencies. This package runs Hardhat 3 and never loads that plugin, so Hardhat 2, its solc and tmp are never executed."
+
+[[IgnoredVulns]]
+id = "GHSA-5c6j-r48x-rmvq"
+reason = "serialize-javascript is only reachable through the mocha 10 used by Hardhat 2, installed because @lfdecentralizedtrust/zeto-contracts incorrectly lists @openzeppelin/hardhat-upgrades (which needs Hardhat 2) as a runtime dependency; it is only used by Zeto's own Hardhat config, deploy script and tests, so it belongs in Zeto's devDependencies. This package runs Hardhat 3 with mocha 12 and never loads that plugin, so that mocha and serialize-javascript are never executed."
+
+[[IgnoredVulns]]
+id = "GHSA-qj8w-gfj5-8c6v"
+reason = "serialize-javascript is only reachable through the mocha 10 used by Hardhat 2, installed because @lfdecentralizedtrust/zeto-contracts incorrectly lists @openzeppelin/hardhat-upgrades (which needs Hardhat 2) as a runtime dependency; it is only used by Zeto's own Hardhat config, deploy script and tests, so it belongs in Zeto's devDependencies. This package runs Hardhat 3 with mocha 12 and never loads that plugin, so that mocha and serialize-javascript are never executed."
+
+[[IgnoredVulns]]
+id = "GHSA-m5mm-p8h7-m29v"
+reason = "serialize-javascript is only reachable through the mocha 10 used by Hardhat 2, installed because @lfdecentralizedtrust/zeto-contracts incorrectly lists @openzeppelin/hardhat-upgrades (which needs Hardhat 2) as a runtime dependency; it is only used by Zeto's own Hardhat config, deploy script and tests, so it belongs in Zeto's devDependencies. This package runs Hardhat 3 with mocha 12 and never loads that plugin, so that mocha and serialize-javascript are never executed."
+
+[[IgnoredVulns]]
+id = "GHSA-73rr-hh4g-fpgx"
+reason = "The affected diff version is only reachable through the mocha 10 used by Hardhat 2, installed because @lfdecentralizedtrust/zeto-contracts incorrectly lists @openzeppelin/hardhat-upgrades (which needs Hardhat 2) as a runtime dependency; it is only used by Zeto's own Hardhat config, deploy script and tests, so it belongs in Zeto's devDependencies. This package runs Hardhat 3 with mocha 12 and never loads that plugin, so it is never executed."
+
+[[IgnoredVulns]]
+id = "GHSA-3g3m-2fjr-6pw4"
+reason = "The affected glob version is only reachable through the Hardhat 2 toolchain installed because @lfdecentralizedtrust/zeto-contracts incorrectly lists @openzeppelin/hardhat-upgrades (which needs Hardhat 2) as a runtime dependency; it is only used by Zeto's own Hardhat config, deploy script and tests, so it belongs in Zeto's devDependencies. This package runs Hardhat 3 and never loads that plugin, so it is never executed."
+
+[[IgnoredVulns]]
+id = "GHSA-mrhx-c7xc-m3w5"
+reason = "zod is used by Hardhat 3 to validate this package's own hardhat.config.ts and command-line arguments. Exhausting memory requires an attacker to submit a large array for validation, and whoever controls that input can already run arbitrary code in the build. No zod 3 release is fixed, and Hardhat 3 depends on zod 3."
+
+[[IgnoredVulns]]
+id = "GHSA-qxr8-q827-836c"
+reason = "Requires attacker-supplied glob ignore patterns. The executed copies of glob (mocha 12's and TypeChain's) only ever see this package's own fixed patterns: @nomicfoundation/hardhat-mocha finds the test files itself and passes them to mocha.addFile(), so mocha's file lookup never runs, and @nomicfoundation/hardhat-typechain passes TypeChain an explicit file list. The remaining copies are in the never-executed Hardhat 2 toolchain that @lfdecentralizedtrust/zeto-contracts pulls in by incorrectly listing @openzeppelin/hardhat-upgrades as a runtime dependency instead of a devDependency."
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+reason = "Requires an absolute glob ignore pattern under a root or working directory whose path contains braces. mocha's file lookup never runs (@nomicfoundation/hardhat-mocha passes test files to mocha.addFile()), TypeChain's glob wrapper only uses the relative ignore 'node_modules/**' and is not called by @nomicfoundation/hardhat-typechain, and the remaining copies are in the never-executed Hardhat 2 toolchain that @lfdecentralizedtrust/zeto-contracts pulls in by incorrectly listing @openzeppelin/hardhat-upgrades as a runtime dependency instead of a devDependency."
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+reason = "Requires attacker-controlled minimatch patterns. minimatch is only reached through glob, mocha and @openzeppelin/upgrades-core, none of which is given anything but this package's own fixed patterns during the build: mocha's file lookup never runs, and @openzeppelin/upgrades-core belongs to the never-executed Hardhat 2 toolchain that @lfdecentralizedtrust/zeto-contracts pulls in by incorrectly listing @openzeppelin/hardhat-upgrades as a runtime dependency instead of a devDependency."
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+reason = "Concerns minimatch.escape() output for untrusted literal input. Nothing in the build escapes untrusted input: the only callers are glob's ignore handling, which never runs with an ignore pattern on an executed path, and the never-executed Hardhat 2 toolchain that @lfdecentralizedtrust/zeto-contracts pulls in by incorrectly listing @openzeppelin/hardhat-upgrades as a runtime dependency instead of a devDependency."
