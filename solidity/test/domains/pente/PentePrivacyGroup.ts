@@ -1,9 +1,9 @@
 import { expect } from "chai";
 import {
   AbiCoder,
-  AddressLike,
+  type AddressLike,
   concat,
-  Signer,
+  type Signer,
   TypedDataEncoder,
 } from "ethers";
 import { ethers, networkConfig } from "../../helpers/network";

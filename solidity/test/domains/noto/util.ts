@@ -1,6 +1,6 @@
 import { expect } from "chai";
 import { randomBytes } from "crypto";
-import { BytesLike, Signer, TypedDataEncoder, AbiCoder, ZeroHash } from "ethers";
+import { type BytesLike, type Signer, TypedDataEncoder, AbiCoder, ZeroHash } from "ethers";
 import { ethers, networkConfig } from "../../helpers/network";
 import type { Noto, NotoFactory } from "../../../typechain-types";
 import type { NotoNullifiers } from "../../../typechain-types/contracts/domains/noto";
