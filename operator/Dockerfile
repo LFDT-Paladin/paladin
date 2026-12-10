@@ -17,7 +17,7 @@ RUN cd operator; go build -a -o manager cmd/main.go
 #       Depends on debugging/reconciling dependencies of operator
 # FROM gcr.io/distroless/static:nonroot
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 WORKDIR /
 COPY --from=builder --chown=65532:65532 /workspace/operator/manager .
 USER 65532:65532

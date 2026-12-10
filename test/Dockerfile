@@ -46,7 +46,7 @@ RUN cd test && go build \
     ./pldtest/
 
 # Stage 3: Runtime image
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ARG TARGETARCH
 
