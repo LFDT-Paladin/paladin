@@ -357,5 +357,5 @@ task dockerx(type: Exec) {
 // Run with --write-locks to regenerate the Java projects' lockfiles from the version catalog.
 task lockJavaDependencies {
     group = 'build'
-    dependsOn ':core:java:dependencies', ':core:java:buildEnvironment', ':toolkit_java:dependencies', ':toolkit_java:buildEnvironment', ':domains:pente:dependencies', ':domains:pente:buildEnvironment'
+    dependsOn ':core:java:dependencies', ':core:java:buildEnvironment', ':toolkit_java:dependencies', ':toolkit_java:buildEnvironment', ':domains:pente:dependencies', ':domains:pente:buildEnvironment', ':sdk:java:buildEnvironment', ':sdk:java:core:dependencies', ':sdk:java:client:dependencies', ':sdk:java:domains:dependencies', ':sdk:java:testing:dependencies', ':sdk:java:integration-test:dependencies'
 }
