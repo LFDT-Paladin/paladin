@@ -21,19 +21,6 @@ jobs:
       - name: Install pre-requisites
         uses: ./.github/actions/setup
 
-      - name: Install js-merkletree dependency by checking out from github.com/kaleido-io/js-merkletree
-        uses: actions/checkout@v4
-        with:
-          repository: kaleido-io/js-merkletree
-          path: solidity/js-merkletree
-
-      - name: Build js-merkletree
-        working-directory: solidity/js-merkletree
-        shell: bash
-        run: |
-          npm install
-          npm run build:node
-
       # Build with Gradle
       # This does not build any docker images, and does not run any dockerized tests.
       # It does run Go/Java/Solidity component and integration tests that use PostgreSQL and Besu
