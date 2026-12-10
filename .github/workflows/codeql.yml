@@ -51,21 +51,6 @@ jobs:
         if: matrix.language == 'go'
         uses: ./.github/actions/setup
 
-      - name: Checkout js-merkletree
-        if: matrix.language == 'go'
-        uses: actions/checkout@v4
-        with:
-          repository: kaleido-io/js-merkletree
-          path: solidity/js-merkletree
-          persist-credentials: false
-
-      - name: Build js-merkletree
-        if: matrix.language == 'go'
-        working-directory: solidity/js-merkletree
-        run: |
-          npm install
-          npm run build:node
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
