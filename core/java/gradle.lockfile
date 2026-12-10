@@ -95,4 +95,4 @@ org.osgi:org.osgi.service.serviceloader:1.0.0=compileClasspath,testCompileClassp
 org.skyscreamer:jsonassert:1.5.3=testCompileClasspath,testRuntimeClasspath
 org.slf4j:slf4j-api:2.0.17=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 org.yaml:snakeyaml:2.5=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-empty=annotationProcessor,libcore,libstarter,shadow,testAnnotationProcessor,testPluginAnnotationProcessor,testPluginCompileClasspath,testPluginRuntimeClasspath,toolkitProtoDefinitions
+empty=annotationProcessor,shadow,testAnnotationProcessor,testPluginAnnotationProcessor,testPluginCompileClasspath,testPluginRuntimeClasspath
