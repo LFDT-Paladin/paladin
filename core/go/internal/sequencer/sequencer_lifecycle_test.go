@@ -676,13 +676,23 @@ func TestSequencerManager_HandleChainedTransactionOutcome_NotLoaded_NoOp(t *test
 	sm.HandleChainedTransactionOutcome(ctx, *contractAddr, txID, components.RT_Success, "", nil, pldtypes.OnChainLocation{})
 }
 
+// Stops as LoadSequencer does: choose under the sequencers lock, shut down after releasing it
+func stopLowestPriorityAndShutdown(ctx context.Context, sm *sequencerManager) {
+	sm.sequencersLock.Lock()
+	evicted := sm.stopLowestPrioritySequencer(ctx)
+	sm.sequencersLock.Unlock()
+	if evicted != nil {
+		evicted.shutdown(ctx)
+	}
+}
+
 func TestSequencerManager_stopLowestPrioritySequencer_NoSequencers(t *testing.T) {
 	ctx := context.Background()
 	mocks := newSequencerLifecycleTestMocks(t)
 	sm := newSequencerManagerForTesting(t, mocks)
 
 	// Call stopLowestPrioritySequencer
-	sm.stopLowestPrioritySequencer(ctx)
+	stopLowestPriorityAndShutdown(ctx, sm)
 
 	// Should not panic or error
 	assert.Empty(t, sm.sequencers)
@@ -703,7 +713,7 @@ func TestSequencerManager_stopLowestPrioritySequencer_SequencerAlreadyClosing(t 
 	sm.sequencersLock.Unlock()
 
 	// Call stopLowestPrioritySequencer
-	sm.stopLowestPrioritySequencer(ctx)
+	stopLowestPriorityAndShutdown(ctx, sm)
 
 	// Verify sequencer is still in the map (not stopped)
 	sm.sequencersLock.RLock()
@@ -729,7 +739,7 @@ func TestSequencerManager_stopLowestPrioritySequencer_IdleSequencer(t *testing.T
 	sm.sequencersLock.Unlock()
 
 	// Call stopLowestPrioritySequencer
-	sm.stopLowestPrioritySequencer(ctx)
+	stopLowestPriorityAndShutdown(ctx, sm)
 
 	// Verify sequencer was removed
 	sm.sequencersLock.RLock()
@@ -762,7 +772,7 @@ func TestSequencerManager_stopLowestPrioritySequencer_IdleCoordinatorBusyOrigina
 	sm.sequencers[contractAddr2.String()] = seq2
 	sm.sequencersLock.Unlock()
 
-	sm.stopLowestPrioritySequencer(ctx)
+	stopLowestPriorityAndShutdown(ctx, sm)
 
 	sm.sequencersLock.RLock()
 	defer sm.sequencersLock.RUnlock()
@@ -797,13 +807,56 @@ func TestSequencerManager_stopLowestPrioritySequencer_LowestPriority(t *testing.
 	sm.sequencersLock.Unlock()
 
 	// Call stopLowestPrioritySequencer
-	sm.stopLowestPrioritySequencer(ctx)
+	stopLowestPriorityAndShutdown(ctx, sm)
 
 	// Verify only seq1 was removed (lowest priority)
 	sm.sequencersLock.RLock()
 	defer sm.sequencersLock.RUnlock()
 	assert.NotContains(t, sm.sequencers, contractAddr1.String())
 	assert.Contains(t, sm.sequencers, contractAddr2.String())
+}
+
+func TestSequencerManager_stopLowestPrioritySequencer_NeverTheCallingSequencer(t *testing.T) {
+	contractAddr1 := pldtypes.RandAddress()
+	contractAddr2 := pldtypes.RandAddress()
+	mocks1 := newSequencerLifecycleTestMocks(t)
+	mocks2 := newSequencerLifecycleTestMocks(t)
+	sm := newSequencerManagerForTesting(t, mocks1)
+
+	// seq1 is the least recently used, but the call is made from one of its own goroutines
+	seq1 := newSequencerForTesting(contractAddr1, mocks1)
+	seq1.lastTXTime = time.Now().Add(-2 * time.Hour)
+	seq2 := newSequencerForTesting(contractAddr2, mocks2)
+	seq2.lastTXTime = time.Now().Add(-1 * time.Hour)
+	ctx := context.WithValue(context.Background(), sequencerContractKey{}, contractAddr1.String())
+
+	mocks1.coordinator.EXPECT().GetCurrentState().Return(coordinator.State_Active)
+	mocks2.coordinator.EXPECT().GetCurrentState().Return(coordinator.State_Active)
+	mocks2.coordinator.EXPECT().WaitForDone(mock.Anything).Once()
+	mocks2.originator.EXPECT().WaitForDone(mock.Anything).Once()
+
+	sm.sequencers[contractAddr1.String()] = seq1
+	sm.sequencers[contractAddr2.String()] = seq2
+
+	stopLowestPriorityAndShutdown(ctx, sm)
+
+	assert.Contains(t, sm.sequencers, contractAddr1.String())
+	assert.NotContains(t, sm.sequencers, contractAddr2.String())
+}
+
+func TestSequencerManager_stopLowestPrioritySequencer_OnlyTheCallingSequencer(t *testing.T) {
+	contractAddr := pldtypes.RandAddress()
+	mocks := newSequencerLifecycleTestMocks(t)
+	sm := newSequencerManagerForTesting(t, mocks)
+
+	// Idle, so it would be paged out immediately if the call were not from one of its own goroutines
+	seq := newSequencerForTesting(contractAddr, mocks)
+	ctx := context.WithValue(context.Background(), sequencerContractKey{}, contractAddr.String())
+	mocks.coordinator.EXPECT().GetCurrentState().Return(coordinator.State_Idle)
+	sm.sequencers[contractAddr.String()] = seq
+
+	assert.Nil(t, sm.stopLowestPrioritySequencer(ctx))
+	assert.Contains(t, sm.sequencers, contractAddr.String())
 }
 
 func TestSequencerManager_StopAllSequencers_NoSequencers(t *testing.T) {
@@ -1722,7 +1775,12 @@ func TestSequencerManager_LoadSequencer_ReachesTargetLimit(t *testing.T) {
 
 	mocks1.coordinator.EXPECT().GetCurrentState().Return(coordinator.State_Active)
 	mocks2.coordinator.EXPECT().GetCurrentState().Return(coordinator.State_Active)
-	mocks1.coordinator.EXPECT().WaitForDone(mock.Anything).Once()
+	// The stopped sequencer is shut down after the sequencers lock is released
+	mocks1.coordinator.EXPECT().WaitForDone(mock.Anything).Run(func(_ context.Context) {
+		if assert.True(t, sm.sequencersLock.TryLock()) {
+			sm.sequencersLock.Unlock()
+		}
+	}).Once()
 	mocks1.originator.EXPECT().WaitForDone(mock.Anything).Once()
 
 	mockDomainSmartContract := componentsmocks.NewDomainSmartContract(t)
@@ -1743,6 +1801,7 @@ func TestSequencerManager_LoadSequencer_ReachesTargetLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	assert.NotContains(t, sm.sequencers, contractAddr1.String())
+	assert.False(t, sm.sequencers[contractAddr3.String()].lastTXTime.IsZero())
 
 	sm.sequencers[contractAddr3.String()].cancelCtx()
 	result.GetCoordinator().WaitForDone(ctx)

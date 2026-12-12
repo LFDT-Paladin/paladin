@@ -779,7 +779,8 @@ func (sMgr *sequencerManager) handleDelegationRequest(ctx context.Context, messa
 		return
 	}
 
-	seq, err := sMgr.LoadSequencer(ctx, sMgr.components.Persistence().NOTX(), *contractAddress, nil, nil)
+	// Pass a transaction so the delegation counts as activity when choosing a sequencer to stop
+	seq, err := sMgr.LoadSequencer(ctx, sMgr.components.Persistence().NOTX(), *contractAddress, nil, transactionDelegatedEvent.Transactions[0])
 	if seq == nil || err != nil {
 		log.L(ctx).Errorf("failed to obtain sequencer to handle delegation request event %v:", err)
 		return
