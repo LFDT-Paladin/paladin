@@ -371,7 +371,7 @@ public final class NotoInstance {
    * @return a future completing with the token name
    */
   public CompletableFuture<String> name(final String from) {
-    return call("name", from, Map.of()).thenApply(JsonNode::asText);
+    return call("name", from, Map.of()).thenApply(result -> result.path("name").asText());
   }
 
   /**
@@ -381,7 +381,7 @@ public final class NotoInstance {
    * @return a future completing with the token symbol
    */
   public CompletableFuture<String> symbol(final String from) {
-    return call("symbol", from, Map.of()).thenApply(JsonNode::asText);
+    return call("symbol", from, Map.of()).thenApply(result -> result.path("symbol").asText());
   }
 
   /**
@@ -391,7 +391,7 @@ public final class NotoInstance {
    * @return a future completing with the token decimals
    */
   public CompletableFuture<Integer> decimals(final String from) {
-    return call("decimals", from, Map.of()).thenApply(JsonNode::asInt);
+    return call("decimals", from, Map.of()).thenApply(result -> result.path("decimals").asInt());
   }
 
   /**
