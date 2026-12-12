@@ -48,7 +48,7 @@ work lands.
 ### Phase 3 — Integration and docs (September 1–October 9, 2026)
 
 10. [ ] Add a Testcontainers end-to-end suite against a real node. The
-    `integration-test` module currently contains only a test package stub.
+    `system-tests` module currently contains only a test package stub.
 11. [ ] Complete public API Javadoc coverage for the finished SDK. Javadoc
     doclint is already enforced for the implemented modules; document new APIs
     as they are added.
@@ -75,7 +75,7 @@ work lands.
 
 - Use JDK 21 and the `org.lfdt.paladin.sdk` group and package root.
 - The five registered Gradle modules are `:sdk:java:core`, `:sdk:java:client`,
-  `:sdk:java:domains`, `:sdk:java:testing`, and `:sdk:java:integration-test`.
+  `:sdk:java:domains`, `:sdk:java:testing`, and `:sdk:java:system-tests`.
 - Put primitives, ABI models, query models, and RPC DTOs in `core`; HTTP transport,
   namespace clients, and transaction builders belong in `client`. Verify the
   implementation in the checkout before assuming planned modules are complete.

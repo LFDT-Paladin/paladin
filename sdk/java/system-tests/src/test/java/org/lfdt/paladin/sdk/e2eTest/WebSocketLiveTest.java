@@ -12,9 +12,15 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-package org.lfdt.paladin.sdk.client.websocket;
+package org.lfdt.paladin.sdk.e2eTest;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
@@ -32,18 +38,20 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.lfdt.paladin.sdk.client.config.RpcClientConfig;
 import org.lfdt.paladin.sdk.client.rpc.HttpRpcClient;
+import org.lfdt.paladin.sdk.client.websocket.WebSocketClientConfig;
+import org.lfdt.paladin.sdk.client.websocket.WebSocketSubscriptionClient;
 import org.lfdt.paladin.sdk.client.websocket.WebSocketSubscriptionClient.SubscriptionEvent;
 import org.lfdt.paladin.sdk.core.privacygroup.PrivacyGroupMessageBatch;
 import org.lfdt.paladin.sdk.core.transaction.TransactionEventBatch;
 import org.lfdt.paladin.sdk.core.transaction.TransactionReceiptBatch;
 
-/** Opt-in verification against the three nodes in the local operator development cluster. */
-@EnabledIfEnvironmentVariable(named = "PALADIN_LIVE_TEST", matches = "true")
+/** Subscription checks against the operator three-node installation. */
+@Tag("operator-e2e")
 class WebSocketLiveTest {
   @Test
   @Timeout(180)

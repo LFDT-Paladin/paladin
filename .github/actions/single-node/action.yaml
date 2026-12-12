@@ -1,0 +1,87 @@
+# Copyright © 2026 Kaleido, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+# the License. You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+# an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: Single node setup
+description: >-
+  Creates a Kind cluster, loads the Paladin and operator images, installs the
+  CRDs and operator, and waits until one Paladin node and one Besu node are ready.
+  The repository must already be checked out. The caller deletes the cluster.
+  Test workflows should call .github/workflows/single-node.yaml, which uses this
+  action and can run a command before deleting the cluster. Call this action
+  directly only when a job needs extra steps on the same runner.
+
+inputs:
+  paladin-image:
+    description: Paladin image repository
+    required: true
+  paladin-image-tag:
+    description: Paladin image tag
+    required: true
+  operator-image:
+    description: Operator image repository
+    required: true
+  operator-image-tag:
+    description: Operator image tag
+    required: true
+  cluster-name:
+    description: Kind cluster name
+    required: false
+    default: paladin
+  namespace:
+    description: Namespace for the operator install
+    required: false
+    default: paladin
+
+runs:
+  using: composite
+  steps:
+    - name: Free up disk space on runner
+      uses: ./.github/actions/free-up-disk-space
+
+    - name: Install pre-requisites
+      uses: ./.github/actions/setup
+
+    - name: Install Kind
+      uses: helm/kind-action@v1
+      with:
+        install_only: true # cluster creation is managed by installOperatorSingleNode
+        ignore_failed_clean: true
+
+    - name: Download docker artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: /tmp
+        pattern: paladin-*
+        merge-multiple: true
+
+    - name: Load Paladin and operator images
+      shell: bash
+      run: |
+        docker load --input /tmp/paladin-operator-${{ github.sha }}.tar
+        docker load --input /tmp/paladin-${{ github.sha }}.tar
+        docker image ls -a
+
+    - uses: imranismail/setup-kustomize@v2
+
+    - name: Deploy one Paladin node
+      shell: bash
+      run: |
+        ./gradlew --no-daemon :operator:installOperatorSingleNode \
+          -PclusterName=${{ inputs.cluster-name }} \
+          -Pnamespace=${{ inputs.namespace }} \
+          -PbuildOperator=false \
+          -PbuildPaladin=false \
+          -PoperatorImageName=${{ inputs.operator-image }} \
+          -PoperatorImageTag=${{ inputs.operator-image-tag }} \
+          -PpaladinImageName=${{ inputs.paladin-image }} \
+          -PpaladinImageTag=${{ inputs.paladin-image-tag }}
