@@ -213,15 +213,15 @@ class NotoInstanceTest {
 
   @Test
   void readsNameSymbolAndDecimals() {
-    rpc.respond("ptx_call", "{\"name\":\"Cash\"}");
+    rpc.respond("ptx_call", "{\"0\":\"Cash\"}");
     assertEquals("Cash", token.name("alice").join());
     assertCall("name");
 
-    rpc.respond("ptx_call", "{\"symbol\":\"CSH\"}");
+    rpc.respond("ptx_call", "{\"0\":\"CSH\"}");
     assertEquals("CSH", token.symbol("alice").join());
     assertCall("symbol");
 
-    rpc.respond("ptx_call", "{\"decimals\":\"4\"}");
+    rpc.respond("ptx_call", "{\"0\":\"4\"}");
     assertEquals(4, token.decimals("alice").join());
     assertCall("decimals");
   }

@@ -113,9 +113,9 @@ public final class NotoAbi {
               param("lockId", "bytes32"),
               param("delegate", "address"),
               bytes("data")),
-          view("name", List.of(), List.of(param("name", "string"))),
-          view("symbol", List.of(), List.of(param("symbol", "string"))),
-          view("decimals", List.of(), List.of(param("decimals", "uint8"))),
+          view("name", List.of(), List.of(param("", "string"))),
+          view("symbol", List.of(), List.of(param("", "string"))),
+          view("decimals", List.of(), List.of(param("", "uint8"))),
           view(
               "balanceOf",
               List.of(param("account", "string")),
