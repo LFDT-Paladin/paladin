@@ -439,6 +439,33 @@ task installOperatorDevnet(dependsOn: [installCrds, promoteKindImages, prepareOp
     }
 }
 
+// Task to install the operator with one Paladin node and one Besu node
+task installOperatorSingleNode(dependsOn: [installCrds, promoteKindImages, prepareOperatorChart]) {
+    doLast {
+        installOperator(namespace, 'charts/paladin-operator/ci/values-singlenode.yaml')
+        
+        println 'Waiting for operator deployment to become ready...'
+        waitForOperatorRunning(namespace)
+        
+        println 'Waiting for besu statefulSets to become ready...'
+        waitForBesuRunning(namespace, 1, "node")
+        
+        println 'Waiting for paladin statefulSets to become ready...'
+        waitForPaladinRunning(namespace, 1, "node")
+        
+        println 'Verifying all scd resources have status "Success"...'
+        waitForAllSuccess(namespace, "scd", 120)
+        
+        println 'Verifying all txn resources have status "Success"...'
+        waitForAllSuccess(namespace, "txn", 60)
+        
+        println 'Verifying all registries are published...'
+        waitForAllRegistriesPublished(namespace, 120)
+
+        printClusterStatus(namespace)
+    }
+}
+
 // Task to deploy the operator and the Paladin nodes
 task deploy(dependsOn: [installOperatorDefault]) {
 }
