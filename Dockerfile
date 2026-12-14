@@ -1,5 +1,5 @@
 # Dependency versions (some used by builder and runtime)
-ARG JAVA_VERSION=21.0.4+7
+ARG JAVA_VERSION=21.0.13+9
 ARG NODE_VERSION=26.13.1
 ARG PROTO_VERSION=28.2
 ARG GO_VERSION=1.26.12
