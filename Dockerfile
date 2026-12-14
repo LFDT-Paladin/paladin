@@ -98,6 +98,7 @@ RUN mkdir -p $(sed -n -e "s/^include '\([a-z][^']*\)'$/\1/p" -e "s/.*projectDir 
 COPY core/java/libs.versions.toml core/java/libs.versions.toml
 COPY toolkit/java/libs.versions.toml toolkit/java/libs.versions.toml
 COPY domains/pente/libs.versions.toml domains/pente/libs.versions.toml
+COPY sdk/java/libs.versions.toml sdk/java/libs.versions.toml
 COPY buildSrc buildSrc
 RUN gradle --no-daemon --parallel :buildSrc:jar
 
