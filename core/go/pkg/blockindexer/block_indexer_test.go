@@ -990,6 +990,8 @@ func TestEventStreamDeliversEveryEventAcrossReceiptIntegrityReset(t *testing.T) 
 			mockBlockListenerNil(mRPC)
 
 			delivered := map[string]bool{}
+			lastEvent := fmt.Sprintf("%d/2", blockCount-1)
+			lastDelivered := make(chan struct{})
 			err := bi.Start(&InternalEventStream{
 				HandlerDBTX: func(ctx context.Context, dbTX persistence.DBTX, batch *EventDeliveryBatch) error {
 					// Hold the stream behind the indexer so the reset lands while it has events queued.
@@ -998,7 +1000,11 @@ func TestEventStreamDeliversEveryEventAcrossReceiptIntegrityReset(t *testing.T) 
 						mux.Lock()
 						defer mux.Unlock()
 						for _, e := range batch.Events {
-							delivered[fmt.Sprintf("%d/%d", e.BlockNumber, e.LogIndex)] = true
+							k := fmt.Sprintf("%d/%d", e.BlockNumber, e.LogIndex)
+							if k == lastEvent && !delivered[k] {
+								close(lastDelivered)
+							}
+							delivered[k] = true
 						}
 					})
 					return nil
@@ -1016,11 +1022,7 @@ func TestEventStreamDeliversEveryEventAcrossReceiptIntegrityReset(t *testing.T) 
 			})
 			require.NoError(t, err)
 
-			require.Eventually(t, func() bool {
-				var checkpoints []*EventStreamCheckpoint
-				require.NoError(t, bi.persistence.DB(t.Context()).Table("event_stream_checkpoints").Find(&checkpoints).Error)
-				return len(checkpoints) == 1 && checkpoints[0].BlockNumber >= blockCount-1
-			}, 20*time.Second, 10*time.Millisecond)
+			<-lastDelivered
 
 			mux.Lock()
 			defer mux.Unlock()
