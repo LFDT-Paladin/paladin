@@ -170,8 +170,8 @@ ARG JVM_TYPE
 ARG JVM_HEAP
 ARG GO_MIGRATE_VERSION
 
-# Install runtime dependencies
-RUN apt-get update && apt-get install -y \
+# Install runtime dependencies, and the security fixes released since the base image was published
+RUN apt-get update && apt-get upgrade -y && apt-get install -y \
     libgomp1 \
     curl \
     postgresql-client \

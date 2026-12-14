@@ -18,6 +18,8 @@ RUN cd operator; go build -a -o manager cmd/main.go
 # FROM gcr.io/distroless/static:nonroot
 
 FROM ubuntu:24.04
+# Install the security fixes released since the base image was published
+RUN apt-get update && apt-get upgrade -y && apt-get clean
 WORKDIR /
 COPY --from=builder --chown=65532:65532 /workspace/operator/manager .
 USER 65532:65532
