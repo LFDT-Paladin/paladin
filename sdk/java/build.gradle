@@ -62,6 +62,7 @@ subprojects {
 
         testImplementation platform(sdkLibs.junit.bom)
         testImplementation sdkLibs.junit.jupiter
+        testRuntimeOnly sdkLibs.junit.platform.launcher
     }
 
     jacoco {

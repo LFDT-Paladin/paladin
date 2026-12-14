@@ -46,6 +46,13 @@ shadowJar {
     archiveBaseName = 'paladin'  // Base name of the JAR, the version will be added to this
     archiveClassifier = ''
 
+    // Shadow drops duplicate files before mergeServiceFiles sees them, so only the service files are let through
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    eachFile {
+        if (path.startsWith('META-INF/services/')) {
+            duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        }
+    }
     mergeServiceFiles()
 }
 

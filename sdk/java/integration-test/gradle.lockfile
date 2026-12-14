@@ -1,6 +1,7 @@
 # This is a Gradle generated file for dependency locking.
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :sdk:java:integration-test:dependencies --write-locks
 com.fasterxml.jackson.core:jackson-annotations:2.23=testCompileClasspath,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-core:2.23.0=testCompileClasspath,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-databind:2.23.0=testCompileClasspath,testRuntimeClasspath
@@ -31,6 +32,7 @@ org.junit.jupiter:junit-jupiter-params:5.9.3=testCompileClasspath,testRuntimeCla
 org.junit.jupiter:junit-jupiter:5.9.3=testCompileClasspath,testRuntimeClasspath
 org.junit.platform:junit-platform-commons:1.9.3=testCompileClasspath,testRuntimeClasspath
 org.junit.platform:junit-platform-engine:1.9.3=testRuntimeClasspath
+org.junit.platform:junit-platform-launcher:1.9.3=testRuntimeClasspath
 org.junit:junit-bom:5.9.3=testCompileClasspath,testRuntimeClasspath
 org.opentest4j:opentest4j:1.2.0=testCompileClasspath,testRuntimeClasspath
 org.ow2.asm:asm-commons:9.7=jacocoAnt

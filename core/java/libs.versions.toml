@@ -10,7 +10,7 @@ log4j = "2.26.1"
 netty = "4.2.20.Final"
 plexus-utils = "4.0.3"
 protobuf = "4.36.2"
-shadow = "8.3.9"
+shadow = "9.6.1"
 tomcat-annotations = "6.0.53"
 
 [libraries]
