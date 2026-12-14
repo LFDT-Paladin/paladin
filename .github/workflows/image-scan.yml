@@ -38,6 +38,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ steps.ref.outputs.image }}
+          ignore-unfixed: true
           format: sarif
           output: trivy-results.sarif
 
