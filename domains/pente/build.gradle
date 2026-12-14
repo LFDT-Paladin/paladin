@@ -137,6 +137,7 @@ dependencies {
 
     testImplementation platform(penteLibs.junit.bom)
     testImplementation penteLibs.junit.jupiter
+    testRuntimeOnly penteLibs.junit.platform.launcher
     testImplementation penteLibs.slf4j.reload4j
     testImplementation penteLibs.jackson.databind
     testImplementation penteLibs.jsonassert
@@ -149,6 +150,7 @@ dependencies {
 
     integrationTestImplementation platform(penteLibs.junit.bom)
     integrationTestImplementation penteLibs.junit.jupiter
+    integrationTestRuntimeOnly penteLibs.junit.platform.launcher
     integrationTestImplementation penteLibs.jackson.databind
 
     implementation penteLibs.besu.evm

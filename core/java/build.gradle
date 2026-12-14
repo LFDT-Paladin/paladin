@@ -126,6 +126,7 @@ dependencies {
 
     testImplementation platform(coreLibs.junit.bom)
     testImplementation coreLibs.junit.jupiter
+    testRuntimeOnly coreLibs.junit.platform.launcher
     testImplementation project(path: ':toolkit:go', configuration: 'libstarter')
     testImplementation coreLibs.jsonassert
 

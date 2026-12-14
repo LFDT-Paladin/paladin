@@ -1,3 +1,4 @@
+import javax.inject.Inject
 import org.apache.tools.ant.taskdefs.condition.Os
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.FileCollection
@@ -6,9 +7,13 @@ import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
 import org.gradle.process.ExecResult
 
-class GoLib extends DefaultTask {
+abstract class GoLib extends DefaultTask {
+
+    @Inject
+    abstract ExecOperations getExecOperations()
 
     @Input
     String baseName
@@ -68,7 +73,7 @@ class GoLib extends DefaultTask {
             "${mainFile}"
         ]
 
-        ExecResult execResult = project.exec {
+        ExecResult execResult = execOperations.exec {
             commandLine cmd
             environment("CGO_ENABLED", "1")
         }

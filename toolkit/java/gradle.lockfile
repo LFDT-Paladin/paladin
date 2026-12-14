@@ -1,6 +1,7 @@
 # This is a Gradle generated file for dependency locking.
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :toolkit_java:dependencies --write-locks
 biz.aQute.bnd:biz.aQute.bnd.annotation:7.1.0=compileClasspath
 com.fasterxml.jackson.core:jackson-annotations:2.18.9=compileClasspath,compileProtoPath,runtimeClasspath,testCompileClasspath,testCompileProtoPath,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-core:2.18.9=compileClasspath,compileProtoPath,runtimeClasspath,testCompileClasspath,testCompileProtoPath,testRuntimeClasspath
@@ -77,6 +78,7 @@ org.junit.jupiter:junit-jupiter-params:5.9.3=testCompileClasspath,testCompilePro
 org.junit.jupiter:junit-jupiter:5.9.3=testCompileClasspath,testCompileProtoPath,testRuntimeClasspath
 org.junit.platform:junit-platform-commons:1.9.3=testCompileClasspath,testCompileProtoPath,testRuntimeClasspath
 org.junit.platform:junit-platform-engine:1.9.3=testCompileProtoPath,testRuntimeClasspath
+org.junit.platform:junit-platform-launcher:1.9.3=testRuntimeClasspath
 org.junit:junit-bom:5.9.3=testCompileClasspath,testCompileProtoPath,testRuntimeClasspath
 org.opentest4j:opentest4j:1.2.0=testCompileClasspath,testCompileProtoPath,testRuntimeClasspath
 org.osgi:org.osgi.annotation.bundle:2.0.0=compileClasspath
