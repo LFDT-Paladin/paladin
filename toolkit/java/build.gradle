@@ -49,6 +49,10 @@ tasks.named('generateProto') {
     dependsOn 'collectProtocFiles'
 }
 
+tasks.named('processProtoResources') {
+    dependsOn 'collectProtocFiles'
+}
+
 tasks.named('processResources') {
     dependsOn 'generateProto'
 }
