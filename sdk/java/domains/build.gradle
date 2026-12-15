@@ -2,5 +2,5 @@
 dependencies {
     implementation project(':sdk:java:core')
     implementation project(':sdk:java:client')
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.18.6'
+    implementation sdkLibs.jackson.databind
 }

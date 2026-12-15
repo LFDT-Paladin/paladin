@@ -95,6 +95,10 @@ WORKDIR /app
 COPY build.gradle settings.gradle ./
 # Gradle won't configure a project whose directory is missing, and each stage only copies in the projects it builds
 RUN mkdir -p $(sed -n -e "s/^include '\([a-z][^']*\)'$/\1/p" -e "s/.*projectDir = file('\([^']*\)')$/\1/p" settings.gradle | tr ':' '/')
+COPY core/java/libs.versions.toml core/java/libs.versions.toml
+COPY toolkit/java/libs.versions.toml toolkit/java/libs.versions.toml
+COPY domains/pente/libs.versions.toml domains/pente/libs.versions.toml
+COPY sdk/java/libs.versions.toml sdk/java/libs.versions.toml
 COPY buildSrc buildSrc
 RUN gradle --no-daemon --parallel :buildSrc:jar
 
