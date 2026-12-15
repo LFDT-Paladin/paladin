@@ -96,11 +96,9 @@ const (
 type InFlightTxOperation string
 
 const (
-	InFlightTxOperationSign                InFlightTxOperation = "sign"
-	InFlightTxOperationTransferPreparation InFlightTxOperation = "transfer_prep"
-	InFlightTxOperationInvokePreparation   InFlightTxOperation = "invoke_prep"
-	InFlightTxOperationDeployPreparation   InFlightTxOperation = "deploy_prep"
-	InFlightTxOperationTransactionSend     InFlightTxOperation = "send"
+	InFlightTxOperationSign            InFlightTxOperation = "sign"
+	InFlightTxOperationGasEstimate     InFlightTxOperation = "gas_estimate"
+	InFlightTxOperationTransactionSend InFlightTxOperation = "send"
 )
 
 func NewInFlightTransactionStageController(

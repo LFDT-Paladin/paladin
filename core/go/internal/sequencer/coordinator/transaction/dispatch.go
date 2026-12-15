@@ -258,14 +258,18 @@ func (t *coordinatorTransaction) buildTransactionDispatch(ctx context.Context, p
 }
 
 func (t *coordinatorTransaction) buildPublicTxSubmission(ctx context.Context, pt *components.PrivateTransaction, prep *components.PrepareTransactionResult) (*components.PublicTxSubmission, error) {
-	unqualifiedSigner, err := pldtypes.PrivateIdentityLocator(prep.Signer).Identity(ctx)
-	if err != nil {
-		return nil, i18n.WrapError(ctx, err, msgs.MsgSequencerInternalError, err)
-	}
-	resolvedAddr, err := t.components.KeyManager().ResolveEthAddressNewDatabaseTX(ctx, unqualifiedSigner)
-	if err != nil {
-		log.L(ctx).Errorf("failed to resolve signers for public transactions: %s", err)
-		return nil, err
+	// With no signer, the public transaction is left without a sender, which is allocated when it is dispatched.
+	var resolvedAddr *pldtypes.EthAddress
+	if prep.Signer != "" {
+		unqualifiedSigner, err := pldtypes.PrivateIdentityLocator(prep.Signer).Identity(ctx)
+		if err != nil {
+			return nil, i18n.WrapError(ctx, err, msgs.MsgSequencerInternalError, err)
+		}
+		resolvedAddr, err = t.components.KeyManager().ResolveEthAddressNewDatabaseTX(ctx, unqualifiedSigner)
+		if err != nil {
+			log.L(ctx).Errorf("failed to resolve signers for public transactions: %s", err)
+			return nil, err
+		}
 	}
 	log.L(ctx).Debugf("DispatchTransactions: creating PublicTxSubmission from %s", prep.Signer)
 	publicTx := prep.PreparedPublicTransaction
@@ -288,11 +292,6 @@ func (t *coordinatorTransaction) buildPublicTxSubmission(ctx context.Context, pt
 		return nil, err
 	}
 	publicTxSubmission.Data = pldtypes.HexBytes(data)
-	log.L(ctx).Tracef("Validating public transaction %s", pt.ID.String())
-	if err := t.components.PublicTxManager().ValidateTransaction(ctx, t.components.Persistence().NOTX(), publicTxSubmission); err != nil {
-		log.L(ctx).Errorf("failed to validate public transaction %s: %s", pt.ID, err)
-		return nil, err
-	}
 	return publicTxSubmission, nil
 }
 

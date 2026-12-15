@@ -72,7 +72,7 @@ func TestPublicConfirmWithErrorDecodeRealDB(t *testing.T) {
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mockResolveKey(t, mc, "sender1", pldtypes.RandAddress())
 
-			mc.publicTxMgr.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			mc.publicTxMgr.On("ResolveGasLimit", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(pldtypes.HexUint64(21000), nil)
 			mc.publicTxMgr.On("WriteNewTransactions", mock.Anything, mock.Anything, mock.Anything).Return(
 				[]*pldapi.PublicTx{
 					{LocalID: confutil.P(uint64(42))},
@@ -157,6 +157,7 @@ func TestPublicConfirmMatch(t *testing.T) {
 
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(12345))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery("SELECT.*chained_dispatches").WillReturnRows(sqlmock.NewRows([]string{}))
 			// Pre-commit: notifyDependentTransactions queries transaction_deps (one call per receipt; no dependents)
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnRows(sqlmock.NewRows([]string{}))

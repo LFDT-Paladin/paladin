@@ -24,6 +24,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/coordinator/transaction"
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/syncpoints"
 	"github.com/LFDT-Paladin/paladin/core/pkg/persistence"
+	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldtypes"
 )
 
 type queuedDispatch struct {
@@ -77,6 +78,11 @@ func (c *coordinator) awaitDispatchAheadCapacity(ctx context.Context) int {
 	defer c.inFlightMutex.L.Unlock()
 	waitStart := c.clock.Now()
 	for len(c.inFlightTxns) >= c.maxDispatchAhead {
+		if ctx.Err() != nil {
+			// The context is already cancelled and no further signal that would
+			// wake us from the wait will be sent, so we need to return immediately
+			return 0
+		}
 		c.inFlightMutex.Wait()
 		select {
 		case <-ctx.Done():
@@ -159,6 +165,9 @@ func (c *coordinator) dispatchBatch(ctx context.Context, batch []queuedDispatch)
 	// re-writes everything from the in-memory batch, retrying indefinitely with backoff. The batch's
 	// transactions stay dispatched throughout and are persisted when a retry succeeds.
 	err := c.dispatchCommitErrorRetry.Do(ctx, func(_ int) (bool, error) {
+		if err := c.allocateCoordinatorSigningIdentity(dispatchBatch); err != nil {
+			return true, err
+		}
 		return true, c.syncPoints.PersistDispatchBatch(ctx, dispatchBatch)
 	})
 	if err != nil {
@@ -167,12 +176,59 @@ func (c *coordinator) dispatchBatch(ctx context.Context, batch []queuedDispatch)
 		return
 	}
 
-	// The batch has committed atomically; hand off any chained child transactions in order.
+	// The batch has committed atomically; hand off any chained child transactions in order. The hand-off
+	// runs on the coordinator's context since we don't want it to fail if the dispatch loop has just been
+	// stopped (e.g. for key rotation)
 	for _, pd := range dispatchBatch.Dispatches() {
-		if err := c.handleChainedChildren(ctx, pd.Dispatch); err != nil {
+		if err := c.handleChainedChildren(c.ctx, pd.Dispatch); err != nil {
 			log.L(ctx).Errorf("error handling chained children after dispatch: %v", err)
 		}
 	}
+}
+
+// allocateCoordinatorSigningIdentity gives everything in the batch that was prepared without a signer the coordinator signing
+// identity current now. The signing identity only rotates while the dispatch loop is stopped, so nonce order on
+// one address follows dispatch order, and a transaction can never be sent from a newer address than a dependency
+// that has not yet confirmed. It runs on the coordinator's context, so stopping the loop cannot fail an attempt
+// part way through, and it is safe to repeat as anything that already has a sender is left as it is.
+func (c *coordinator) allocateCoordinatorSigningIdentity(batch *syncpoints.DispatchBatch) error {
+	ctx := c.ctx
+	dbTX := c.components.Persistence().NOTX()
+	var from *pldtypes.EthAddress
+	for _, pd := range batch.Dispatches() {
+		for _, publicDispatch := range pd.Dispatch.PublicDispatches {
+			for _, publicTx := range publicDispatch.PublicTxs {
+				if publicTx.From != nil {
+					continue
+				}
+				if from == nil {
+					identity := c.getCoordinatorSigningIdentity()
+					var err error
+					from, err = c.components.KeyManager().ResolveEthAddressNewDatabaseTX(ctx, identity)
+					if err != nil {
+						return err
+					}
+				}
+				publicTx.From = from
+			}
+		}
+		for _, chained := range pd.Dispatch.PrivateDispatches {
+			if chained.NewTransaction.Transaction.From != "" {
+				continue
+			}
+			identity := c.getCoordinatorSigningIdentity()
+			err := c.components.TxManager().ResolveChainedPrivateTransactionSender(ctx, dbTX, chained, identity)
+			if err != nil {
+				return err
+			}
+		}
+		for _, prepared := range pd.Dispatch.PreparedTransactions {
+			if prepared.Transaction.From == "" {
+				prepared.Transaction.From = c.getCoordinatorSigningIdentity()
+			}
+		}
+	}
+	return nil
 }
 
 // handleChainedChildren submits the chained child transactions produced by a dispatch into the sequencer
@@ -197,6 +253,14 @@ func (c *coordinator) startDispatchLoop() {
 		return // coordinator not yet started, or loop already running
 	}
 	loopCtx, cancel := context.WithCancel(c.ctx)
+	// When the cancel signal to stop the loop comes, the loop may be waiting on inFlightMutex.
+	// Registering a broadcast to fire immediately after cancellation ensures the loop is always woken
+	// to process the stop.
+	context.AfterFunc(loopCtx, func() {
+		c.inFlightMutex.L.Lock()
+		c.inFlightMutex.Broadcast()
+		c.inFlightMutex.L.Unlock()
+	})
 	done := make(chan struct{})
 	c.dispatchLoopCancel = cancel
 	c.dispatchLoopDone = done
@@ -212,12 +276,6 @@ func (c *coordinator) stopDispatchLoop() {
 	}
 	c.dispatchLoopCancel()
 	c.dispatchLoopCancel = nil
-
-	// Wake the loop if it is blocked in a cond.Wait on inFlightMutex,
-	// since context cancellation alone does not unblock that.
-	c.inFlightMutex.L.Lock()
-	c.inFlightMutex.Broadcast()
-	c.inFlightMutex.L.Unlock()
 
 	<-c.dispatchLoopDone
 	c.dispatchLoopDone = nil

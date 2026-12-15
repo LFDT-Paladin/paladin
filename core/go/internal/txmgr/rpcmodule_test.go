@@ -119,7 +119,7 @@ func mockResolveKey(t *testing.T, mc *mockComponents, identifier string, senderA
 func mockSubmitPublicTxOk(t *testing.T, senderAddr *pldtypes.EthAddress) func(tmc *pldconf.TxManagerConfig, mc *mockComponents) {
 	return func(tmc *pldconf.TxManagerConfig, mc *mockComponents) {
 		mockResolveKey(t, mc, "sender1", senderAddr)
-		mc.publicTxMgr.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		mc.publicTxMgr.On("ResolveGasLimit", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(pldtypes.HexUint64(21000), nil)
 		mc.publicTxMgr.On("WriteNewTransactions", mock.Anything, mock.Anything, mock.Anything).Return([]*pldapi.PublicTx{
 			{LocalID: confutil.P(uint64(12345))},
 		}, nil)

@@ -282,8 +282,9 @@ func TestTransactionLifecycleRealKeyMgrAndDB(t *testing.T) {
 
 	// The rest we submit as as batch
 	for _, tx := range txs[1:] {
-		err := ptm.ValidateTransaction(ctx, ptm.p.NOTX(), tx)
+		gas, err := ptm.ResolveGasLimit(ctx, ptm.p.NOTX(), tx.From, tx.To, tx.Data, &tx.PublicTxOptions)
 		require.NoError(t, err)
+		tx.Gas = &gas
 	}
 	var batch []*pldapi.PublicTx
 	err = ptm.p.Transaction(ctx, func(ctx context.Context, dbTX persistence.DBTX) error {
@@ -755,6 +756,7 @@ func TestUpdateTransactionRealDB_SuccessfulUpdateAndConfirmation(t *testing.T) {
 		conf.Manager.Interval = confutil.P("50ms")
 		conf.Orchestrator.Interval = confutil.P("50ms")
 		conf.Manager.OrchestratorIdleTimeout = confutil.P("1ms")
+		conf.GasLimit.GasEstimateFactor = confutil.P(2.0)
 	})
 	defer done()
 
@@ -776,7 +778,7 @@ func TestUpdateTransactionRealDB_SuccessfulUpdateAndConfirmation(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, *resolvedKey, pldtypes.EthAddress(*signer))
 
-		if ethTx.GasLimit.Int64() == int64(2223451) {
+		if ethTx.GasLimit.Int64() == int64(4446902) {
 			txHash := calculateTransactionHash(signedMessage)
 			confirmation := &blockindexer.IndexedTransactionNotify{
 				IndexedTransaction: pldapi.IndexedTransaction{
@@ -866,7 +868,7 @@ func TestUpdateTransactionRealDB_SuccessfulUpdateAndConfirmation(t *testing.T) {
 }
 
 func TestGasEstimateFactor(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, ptm, m, done := newTestPublicTxManager(t, false, func(mocks *mocksAndTestControl, conf *pldconf.PublicTxManagerConfig) {
 		conf.GasLimit.GasEstimateFactor = confutil.P(2.0)
 	})
@@ -882,8 +884,9 @@ func TestGasEstimateFactor(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, ptm.ValidateTransaction(ctx, ptm.p.NOTX(), tx))
-	assert.Equal(t, pldtypes.MustParseHexUint64("0xc5f0"), *tx.Gas)
+	gas, err := ptm.ResolveGasLimit(ctx, ptm.p.NOTX(), tx.From, tx.To, tx.Data, &tx.PublicTxOptions)
+	require.NoError(t, err)
+	assert.Equal(t, pldtypes.MustParseHexUint64("0xc5f0"), gas)
 }
 
 func TestSuspendTransactionNoOrchestrator(t *testing.T) {
@@ -1116,17 +1119,46 @@ func TestPreInitError(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestValidateTransactionMissingFrom(t *testing.T) {
-	ctx := context.Background()
+func TestResolveGasLimitMissingFrom(t *testing.T) {
+	gas := pldtypes.HexUint64(21000)
+	for name, options := range map[string]pldapi.PublicTxOptions{
+		"gas provided": {Gas: &gas},
+		"gas unset":    {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ptm, _, done := newTestPublicTxManager(t, false)
+			defer done()
+
+			_, err := ptm.ResolveGasLimit(t.Context(), ptm.p.NOTX(), nil, nil, nil, &options)
+			assert.Regexp(t, "PD011936", err)
+		})
+	}
+}
+
+func TestResolveGasLimitProvided(t *testing.T) {
 	_, ptm, _, done := newTestPublicTxManager(t, false)
 	defer done()
 
-	err := ptm.ValidateTransaction(ctx, ptm.p.NOTX(), &components.PublicTxSubmission{
-		PublicTxInput: pldapi.PublicTxInput{
-			From: nil, // Missing From address
-		},
+	gas := pldtypes.HexUint64(21000)
+	resolved, err := ptm.ResolveGasLimit(t.Context(), ptm.p.NOTX(), pldtypes.RandAddress(), nil, nil, &pldapi.PublicTxOptions{Gas: &gas})
+	require.NoError(t, err)
+	assert.Equal(t, gas, resolved)
+}
+
+func TestWriteNewTransactionsMissingFrom(t *testing.T) {
+	_, ptm, _, done := newTestPublicTxManager(t, true)
+	defer done()
+
+	gas := pldtypes.HexUint64(21000)
+	err := ptm.p.Transaction(t.Context(), func(ctx context.Context, dbTX persistence.DBTX) error {
+		_, err := ptm.WriteNewTransactions(ctx, dbTX, []*components.PublicTxSubmission{{
+			PublicTxInput: pldapi.PublicTxInput{
+				PublicTxOptions: pldapi.PublicTxOptions{Gas: &gas},
+			},
+		}})
+		return err
 	})
-	assert.Error(t, err)
+	assert.Regexp(t, "PD011936", err)
 }
 
 func TestWriteNewTransactionsEmptyList(t *testing.T) {

@@ -174,8 +174,7 @@ func (tm *txManager) QueryTransactions(ctx context.Context, jq *query.QueryJSON,
 		Query:       jq,
 		Finalize: func(q *gorm.DB) *gorm.DB {
 			if pending {
-				q = q.Joins("TransactionReceipt").
-					Where(`"TransactionReceipt"."transaction" IS NULL`)
+				q = q.Where(`"transactions"."completed" IS FALSE`)
 			}
 			return q
 		},
@@ -204,8 +203,7 @@ func (tm *txManager) QueryTransactionsResolved(ctx context.Context, jq *query.Qu
 				Preload("TransactionChainedDeps").
 				Joins("TransactionReceipt")
 			if pending {
-				q = q.Joins("TransactionReceipt").
-					Where(`"TransactionReceipt"."transaction" IS NULL`)
+				q = q.Where(`"transactions"."completed" IS FALSE`)
 			}
 			return q
 		},
@@ -234,7 +232,7 @@ func (tm *txManager) QueryTransactionsFullTx(ctx context.Context, jq *query.Quer
 				Joins("TransactionReceipt")
 
 			if pending {
-				q = q.Where(`"TransactionReceipt"."transaction" IS NULL`)
+				q = q.Where(`"transactions"."completed" IS FALSE`)
 			}
 			return q
 		},

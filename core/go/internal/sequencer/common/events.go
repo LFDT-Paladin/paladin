@@ -29,6 +29,7 @@ const (
 	Event_TransactionStateTransition                  // transaction state machine transition; originator/coordinator handle cleanup and side effects
 	Event_HeartbeatReceived                           // a heartbeat notification was received from the active coordinator
 	Event_EndorserNodesDiscovered                     // pushed by the coordinator to its co-located originator when new endorser nodes are discovered
+	Event_GrapherLocksReset                           // a transaction's create locks were removed from the grapher
 )
 
 type BaseEvent struct {
@@ -103,4 +104,19 @@ func (*EndorserNodesDiscoveredEvent) Type() EventType {
 
 func (*EndorserNodesDiscoveredEvent) TypeString() string {
 	return "Event_EndorserNodesDiscovered"
+}
+
+// GrapherLocksResetEvent is queued to the coordinator whenever a transaction's create locks are removed from the
+// grapher other than on confirmation, so its assembled outputs will never exist.
+type GrapherLocksResetEvent struct {
+	BaseEvent
+	TransactionID uuid.UUID
+}
+
+func (*GrapherLocksResetEvent) Type() EventType {
+	return Event_GrapherLocksReset
+}
+
+func (*GrapherLocksResetEvent) TypeString() string {
+	return "Event_GrapherLocksReset"
 }

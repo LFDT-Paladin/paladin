@@ -58,7 +58,7 @@ stateDiagram-v2
     Closing --> Idle : HeartbeatInterval [!HasTransactionsInflight && ClosingGracePeriodExpired && InactiveGracePeriodExceeded]
     Closing --> Observing : HeartbeatInterval [!HasTransactionsInflight && ClosingGracePeriodExpired && !InactiveGracePeriodExceeded]
     Closing --> Elect : TransactionsDelegated [IsHigherPriorityThanCurrentActive && !InactiveGracePeriodExceeded]
-    Closing --> Active : TransactionsDelegated [!IsHigherPriorityThanCurrentActive && InactiveGracePeriodExceeded]
+    Closing --> Active : TransactionsDelegated [InactiveGracePeriodExceeded]
 ```
 
 ### Transition Events

@@ -148,6 +148,7 @@ func TestNotifyDependentTransactions_GetTransactionDependenciesWithTXError(t *te
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches`).WillReturnRows(sqlmock.NewRows([]string{}))
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnError(depsErr)
 			mc.db.ExpectRollback()
@@ -169,6 +170,7 @@ func TestNotifyDependentTransactions_GetDependenciesError(t *testing.T) {
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches`).WillReturnRows(sqlmock.NewRows([]string{}))
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnError(fmt.Errorf("deps query failed"))
 			mc.db.ExpectRollback()
@@ -192,6 +194,7 @@ func TestNotifyDependentTransactions_GetResolvedTransactionByIDError(t *testing.
 		func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mc.db.ExpectBegin()
 			mc.db.ExpectQuery("INSERT.*transaction_receipts.*RETURNING").WillReturnRows(sqlmock.NewRows([]string{"sequence"}).AddRow(1))
+			mc.db.ExpectExec("UPDATE.*transactions.*completed").WillReturnResult(sqlmock.NewResult(0, 1))
 			mc.db.ExpectQuery(`SELECT.*chained_dispatches`).WillReturnRows(sqlmock.NewRows([]string{}))
 			// Return one dependent: depID depends on prereqID, so PrereqOf = [depID]
 			mc.db.ExpectQuery("SELECT.*transaction_deps").WillReturnRows(
@@ -326,6 +329,7 @@ func TestNotifyDependentTransactions_FailurePropagatesToDependent(t *testing.T) 
 	require.NotNil(t, receipt)
 	assert.False(t, receipt.Success)
 	assert.Contains(t, receipt.FailureMessage, "PD012256")
+	assert.Equal(t, "domain1", receipt.Domain)
 }
 
 func TestNotifyDependentTransactions_HandleTxResumeError_LoggedAndCommitSucceeds(t *testing.T) {

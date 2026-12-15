@@ -63,13 +63,13 @@ type PublicTxManager interface {
 	QueryPublicTxWithBindings(ctx context.Context, dbTX persistence.DBTX, jq *query.QueryJSON) ([]*pldapi.PublicTxWithBinding, error)
 	GetPublicTransactionForHash(ctx context.Context, dbTX persistence.DBTX, hash pldtypes.Bytes32) (*pldapi.PublicTxWithBinding, error)
 
-	// Perform (potentially expensive) transaction level validation, such as gas estimation. Call before starting a DB transaction
-	ValidateTransaction(ctx context.Context, dbTX persistence.DBTX, transaction *PublicTxSubmission) error
+	// Returns the gas limit provided in the options, or (potentially expensively) estimates one
+	ResolveGasLimit(ctx context.Context, dbTX persistence.DBTX, from *pldtypes.EthAddress, to *pldtypes.EthAddress, data pldtypes.HexBytes, options *pldapi.PublicTxOptions) (pldtypes.HexUint64, error)
 	// Write a set of validated transactions to the public TX mgr database, notifying the relevant orchestrator(s) to wake, assign nonces, and start the submission process
 	WriteNewTransactions(ctx context.Context, dbTX persistence.DBTX, transactions []*PublicTxSubmission) ([]*pldapi.PublicTx, error)
 	// Write a set of received public transaction submissions to the public TX mgr database. These are informational submissions, not for us to act on
 	WriteReceivedPublicTransactionSubmissions(ctx context.Context, dbTX persistence.DBTX, submissions []*pldapi.PublicTxWithBinding) error
-	// Convenience function that does ValidateTransaction+WriteNewTransactions for a single Tx
+	// Convenience function that does ResolveGasLimit+WriteNewTransactions for a single Tx
 	SingleTransactionSubmit(ctx context.Context, transaction *PublicTxSubmission) (*pldapi.PublicTx, error)
 
 	MatchUpdateConfirmedTransactions(ctx context.Context, dbTX persistence.DBTX, itxs []*blockindexer.IndexedTransactionNotify) ([]*PublicTxMatch, error)

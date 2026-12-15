@@ -185,6 +185,12 @@ func (tm *txManager) FinalizeTransactions(ctx context.Context, dbTX persistence.
 				err = tm.ensureSuccessOverridesFailure(ctx, dbTX, transactionIDs, receiptsToInsert)
 			}
 		}
+		if err == nil {
+			err = dbTX.DB(ctx).Table("transactions").
+				Where(`"id" IN ? AND "completed" IS FALSE`, transactionIDs).
+				Update("completed", true).
+				Error
+		}
 		if err != nil {
 			return err
 		}

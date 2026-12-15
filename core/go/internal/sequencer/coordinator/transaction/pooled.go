@@ -16,6 +16,7 @@ package transaction
 
 import (
 	"context"
+	"time"
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/log"
@@ -30,6 +31,16 @@ func action_InitializeForNewAssembly(ctx context.Context, txn *coordinatorTransa
 	return txn.initializeForNewAssembly(ctx)
 }
 
+func action_AddToPool(_ context.Context, t *coordinatorTransaction, _ common.Event) error {
+	t.setPooled(t.pt.ID, true)
+	return nil
+}
+
+func action_RemoveFromPool(_ context.Context, t *coordinatorTransaction, _ common.Event) error {
+	t.setPooled(t.pt.ID, false)
+	return nil
+}
+
 // Initializes (or re-initializes) the transaction as it arrives in the pool
 func (t *coordinatorTransaction) initializeForNewAssembly(ctx context.Context) error {
 	// Reset anything that might have been updated during an initial attempt to assembly, endorse and dispatch this TX. This is a no-op if this is the first
@@ -39,7 +50,7 @@ func (t *coordinatorTransaction) initializeForNewAssembly(ctx context.Context) e
 	t.dependencyTracker.GetChainedDeps().ForgetChainedChild(ctx, t.pt.ID)
 	// Clear post-assembly dependencies. Chained dependencies are tracked separately and persist.
 	t.pendingPreDispatchRequest = nil
-	t.grapher.ForgetTransactionAndLocks(ctx, t.pt.ID)
+	t.resetGrapherLocks(ctx)
 	t.clearTimeoutSchedules()
 	t.resetEndorsementRequests(ctx)
 
@@ -50,8 +61,20 @@ func action_ResetTransactionLocks(ctx context.Context, txn *coordinatorTransacti
 	log.L(ctx).Debugf("resetting transaction locks for %s", txn.pt.ID.String())
 	// Clear minted-state index immediately when resetting in-memory transaction state to avoid
 	// later assembles binding to stale minters that have already been reset/reverted.
-	txn.grapher.ForgetTransactionAndLocks(ctx, txn.pt.ID)
+	txn.resetGrapherLocks(ctx)
 	return nil
+}
+
+// resetGrapherLocks removes the transaction and its locks from the grapher. When that removes create locks, the
+// assembled outputs they held will never exist, so the coordinator is told in case the assembly in flight chose one
+// of them as an input.
+func (t *coordinatorTransaction) resetGrapherLocks(ctx context.Context) {
+	if t.grapher.ForgetTransactionAndLocks(ctx, t.pt.ID) {
+		t.queueEventForCoordinator(ctx, &common.GrapherLocksResetEvent{
+			BaseEvent:     common.BaseEvent{EventTime: time.Now()},
+			TransactionID: t.pt.ID,
+		})
+	}
 }
 
 func guard_HasUnassembledDependencies(ctx context.Context, txn *coordinatorTransaction) bool {
@@ -111,7 +134,7 @@ func action_NotifyDependentsOfReset(ctx context.Context, txn *coordinatorTransac
 	// Once dependents have been notified of reset, remove ourselves from the grapher (and indirectly
 	// clear post-assemble dependencies) so repeated reset events while dispatched are no-ops and stale
 	// dependency links are dropped.
-	txn.grapher.ForgetTransactionAndLocks(ctx, txn.pt.ID)
+	txn.resetGrapherLocks(ctx)
 	return nil
 }
 

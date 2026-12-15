@@ -21,6 +21,7 @@ import (
 
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/common"
 	"github.com/LFDT-Paladin/paladin/core/internal/sequencer/syncpoints"
+	"github.com/LFDT-Paladin/paladin/core/mocks/graphermocks"
 	"github.com/LFDT-Paladin/paladin/sdk/go/pkg/pldapi"
 	"github.com/LFDT-Paladin/paladin/toolkit/pkg/prototk"
 	"github.com/google/uuid"
@@ -39,6 +40,16 @@ func Test_action_ResetTransactionLocks(t *testing.T) {
 
 	err := action_ResetTransactionLocks(ctx, txn, nil)
 	require.NoError(t, err)
+}
+
+func Test_resetGrapherLocks_NoCreateLocksRemoved_DoesNotReportReset(t *testing.T) {
+	ctx := t.Context()
+	mockGrapher := graphermocks.NewGrapher(t)
+	txn, mocks := NewTransactionBuilderForTesting(t, State_Dispatched).Grapher(mockGrapher).Build()
+	mockGrapher.EXPECT().ForgetTransactionAndLocks(mock.Anything, txn.pt.ID).Return(false).Once()
+
+	txn.resetGrapherLocks(ctx)
+	assert.Empty(t, mocks.CoordinatorQueuedEvents)
 }
 
 func Test_action_InitializeForNewAssembly_Success(t *testing.T) {
@@ -1152,4 +1163,99 @@ func Test_PreAssembleDependencyFinalized_StaysBlockedWithChainedDeps(t *testing.
 	_, ok := depTracker.GetPreassemblyDeps().GetPrerequisite(ctx, txn.pt.ID)
 	assert.False(t, ok)
 	assert.Equal(t, State_PreAssembly_Blocked, txn.GetCurrentState())
+}
+
+func Test_EnteringPooled_AddsToCoordinatorPool(t *testing.T) {
+	ctx := t.Context()
+	grapher, depTracker := newTestGrapher()
+
+	depTx, _ := NewTransactionBuilderForTesting(t, State_Assembling).
+		Grapher(grapher).DependencyTracker(depTracker).
+		Build()
+
+	var pooledCalls []bool
+	txn, _ := NewTransactionBuilderForTesting(t, State_PreAssembly_Blocked).
+		Grapher(grapher).DependencyTracker(depTracker).
+		CoordinatorTransactions(map[uuid.UUID]CoordinatorTransaction{
+			depTx.pt.ID: depTx,
+		}).
+		SetPooled(func(_ uuid.UUID, pooled bool) { pooledCalls = append(pooledCalls, pooled) }).
+		Build()
+
+	depTracker.GetChainedDeps().AddPrerequisites(ctx, txn.pt.ID, depTx.pt.ID)
+	depTracker.GetChainedDeps().AddUnassembledDependencies(ctx, txn.pt.ID, depTx.pt.ID)
+
+	err := txn.HandleEvent(ctx, &DependencySelectedForAssemblyEvent{
+		BaseCoordinatorEvent: BaseCoordinatorEvent{TransactionID: txn.pt.ID},
+		SourceTransactionID:  depTx.pt.ID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, State_Pooled, txn.GetCurrentState())
+	assert.Equal(t, []bool{true}, pooledCalls)
+}
+
+func Test_LeavingPooled_RemovesFromCoordinatorPool(t *testing.T) {
+	ctx := t.Context()
+	grapher, depTracker := newTestGrapher()
+
+	depTx, _ := NewTransactionBuilderForTesting(t, State_Dispatched).
+		Grapher(grapher).DependencyTracker(depTracker).
+		Build()
+
+	var pooledCalls []bool
+	txn, _ := NewTransactionBuilderForTesting(t, State_Pooled).
+		Grapher(grapher).DependencyTracker(depTracker).
+		CoordinatorTransactions(map[uuid.UUID]CoordinatorTransaction{
+			depTx.pt.ID: depTx,
+		}).
+		SetPooled(func(_ uuid.UUID, pooled bool) { pooledCalls = append(pooledCalls, pooled) }).
+		Build()
+
+	depTracker.GetChainedDeps().AddPrerequisites(ctx, txn.pt.ID, depTx.pt.ID)
+
+	err := txn.HandleEvent(ctx, &DependencyResetEvent{
+		BaseCoordinatorEvent: BaseCoordinatorEvent{TransactionID: txn.pt.ID},
+		SourceTransactionID:  depTx.pt.ID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, State_PreAssembly_Blocked, txn.GetCurrentState())
+	assert.Equal(t, []bool{false}, pooledCalls)
+}
+
+// A transaction that is both a post-assembly and a chained dependent of a resetting transaction is reset
+// by each route in turn, passing through Pooled. It must leave the coordinator pool before the coordinator
+// processes the queued transition events, or the coordinator could select it.
+func Test_PostAssemblyThenChainedReset_LeavesCoordinatorPool(t *testing.T) {
+	ctx := t.Context()
+	grapher, depTracker := newTestGrapher()
+
+	chainedDepTx, _ := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).
+		Grapher(grapher).DependencyTracker(depTracker).
+		Build()
+
+	var pooledCalls []bool
+	txn, _ := NewTransactionBuilderForTesting(t, State_Endorsement_Gathering).
+		Grapher(grapher).DependencyTracker(depTracker).
+		CoordinatorTransactions(map[uuid.UUID]CoordinatorTransaction{
+			chainedDepTx.pt.ID: chainedDepTx,
+		}).
+		SetPooled(func(_ uuid.UUID, pooled bool) { pooledCalls = append(pooledCalls, pooled) }).
+		Build()
+
+	depTracker.GetChainedDeps().AddPrerequisites(ctx, txn.pt.ID, chainedDepTx.pt.ID)
+
+	err := txn.HandleEvent(ctx, &DependencyResetEvent{
+		BaseCoordinatorEvent: BaseCoordinatorEvent{TransactionID: txn.pt.ID},
+		SourceTransactionID:  uuid.New(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, State_Pooled, txn.GetCurrentState())
+
+	err = txn.HandleEvent(ctx, &DependencyResetEvent{
+		BaseCoordinatorEvent: BaseCoordinatorEvent{TransactionID: txn.pt.ID},
+		SourceTransactionID:  chainedDepTx.pt.ID,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, State_PreAssembly_Blocked, txn.GetCurrentState())
+	assert.Equal(t, []bool{true, false}, pooledCalls)
 }

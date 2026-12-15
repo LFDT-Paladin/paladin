@@ -217,19 +217,28 @@ func Test_addTransactionToBackOfPool_WhenAlreadyInPool_DoesNotDuplicate(t *testi
 	assert.Equal(t, txn, c.pooledTransactions[0])
 }
 
-func Test_action_PoolTransaction(t *testing.T) {
+func Test_setPooled_AddsToBackOfPool(t *testing.T) {
+	txn1 := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txn1.EXPECT().GetID().Return(uuid.New())
+	txn2 := coordinatortransactionmocks.NewCoordinatorTransaction(t)
+	txID2 := uuid.New()
+	txn2.EXPECT().GetID().Return(txID2)
+	c, _ := NewCoordinatorBuilderForTesting(t, State_Idle).Transactions(txn1, txn2).PooledTransactions(txn1).Build()
+
+	c.setPooled(txID2, true)
+
+	assert.Equal(t, []transaction.CoordinatorTransaction{txn1, txn2}, c.pooledTransactions)
+}
+
+func Test_setPooled_RemovesFromPool(t *testing.T) {
 	txID := uuid.New()
 	txn := coordinatortransactionmocks.NewCoordinatorTransaction(t)
 	txn.EXPECT().GetID().Return(txID)
-	c, _ := NewCoordinatorBuilderForTesting(t, State_Idle).Transactions(txn).Build()
+	c, _ := NewCoordinatorBuilderForTesting(t, State_Idle).Transactions(txn).PooledTransactions(txn).Build()
 
-	err := action_PoolTransaction(t.Context(), c, &common.TransactionStateTransitionEvent[transaction.State]{
-		TransactionID: txID,
-		ToState:       transaction.State_Pooled,
-	})
-	require.NoError(t, err)
-	require.Len(t, c.pooledTransactions, 1, "transaction should be added to pool")
-	assert.Equal(t, txn, c.pooledTransactions[0])
+	c.setPooled(txID, false)
+
+	assert.Empty(t, c.pooledTransactions)
 }
 
 func Test_enqueueForDispatch(t *testing.T) {
@@ -274,31 +283,24 @@ func Test_removeTransactionFromPool_RemovesMatchingTransaction(t *testing.T) {
 	c, _ := NewCoordinatorBuilderForTesting(t, State_Idle).Build()
 
 	txn1 := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-	txID1 := uuid.New()
-	txn1.EXPECT().GetID().Return(txID1)
 	txn2 := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-	txID2 := uuid.New()
-	txn2.EXPECT().GetID().Return(txID2)
 
 	c.addTransactionToBackOfPool(txn1)
 	c.addTransactionToBackOfPool(txn2)
 	require.Len(t, c.pooledTransactions, 2)
 
-	c.removeTransactionFromPool(txID1)
+	c.removeTransactionFromPool(txn1)
 
-	require.Len(t, c.pooledTransactions, 1)
-	assert.Equal(t, txID2, c.pooledTransactions[0].GetID())
+	assert.Equal(t, []transaction.CoordinatorTransaction{txn2}, c.pooledTransactions)
 }
 
 func Test_removeTransactionFromPool_NoOpIfNotInPool(t *testing.T) {
 	c, _ := NewCoordinatorBuilderForTesting(t, State_Idle).Build()
 	txn := coordinatortransactionmocks.NewCoordinatorTransaction(t)
-	txID := uuid.New()
-	txn.EXPECT().GetID().Return(txID)
 	c.addTransactionToBackOfPool(txn)
 	require.Len(t, c.pooledTransactions, 1)
 
-	c.removeTransactionFromPool(uuid.New())
+	c.removeTransactionFromPool(coordinatortransactionmocks.NewCoordinatorTransaction(t))
 
 	require.Len(t, c.pooledTransactions, 1, "pool should be unchanged when removing non-existent ID")
 }
@@ -628,15 +630,12 @@ func Test_selectNextTransactionToAssemble_HandleEventError_Propagates(t *testing
 	assert.False(t, c.assemblyInFlight)
 }
 
-func Test_action_PoolTransaction_WhenTxnNotInMap_NoOp(t *testing.T) {
-	ctx := t.Context()
-	builder := NewCoordinatorBuilderForTesting(t, State_Idle)
-	c, _ := builder.Build()
-	err := action_PoolTransaction(ctx, c, &common.TransactionStateTransitionEvent[transaction.State]{
-		TransactionID: uuid.New(),
-		ToState:       transaction.State_Pooled,
-	})
-	require.NoError(t, err)
+func Test_setPooled_WhenTxnNotInMap_NoOp(t *testing.T) {
+	// A transaction that has been cleaned up must not be able to put itself back in the pool
+	c, _ := NewCoordinatorBuilderForTesting(t, State_Idle).Build()
+
+	c.setPooled(uuid.New(), true)
+
 	assert.Empty(t, c.pooledTransactions)
 }
 

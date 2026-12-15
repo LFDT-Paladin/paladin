@@ -897,7 +897,7 @@ func TestInsertTransactionFail(t *testing.T) {
 			mc.db.ExpectExec("INSERT.*transactions").WillReturnError(fmt.Errorf("pop"))
 			mc.db.ExpectRollback()
 			mockResolveKeyOKThenFail(t, mc, "sender1", pldtypes.RandAddress())
-			mc.publicTxMgr.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			mc.publicTxMgr.On("ResolveGasLimit", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(pldtypes.HexUint64(21000), nil)
 		})
 	defer done()
 
@@ -921,7 +921,7 @@ func TestInsertTransactionPublicTxPrepareFail(t *testing.T) {
 		mockEmptyReceiptListeners,
 		mockInsertABI, func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mockResolveKeyOKThenFail(t, mc, "sender1", pldtypes.RandAddress())
-			mc.publicTxMgr.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything).Return(fmt.Errorf("pop"))
+			mc.publicTxMgr.On("ResolveGasLimit", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(pldtypes.HexUint64(0), fmt.Errorf("pop"))
 		})
 	defer done()
 
@@ -945,7 +945,7 @@ func TestInsertTransactionPublicTxPrepareReject(t *testing.T) {
 		mockEmptyReceiptListeners,
 		mockInsertABI, func(conf *pldconf.TxManagerConfig, mc *mockComponents) {
 			mockResolveKeyOKThenFail(t, mc, "sender1", pldtypes.RandAddress())
-			mc.publicTxMgr.On("ValidateTransaction", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			mc.publicTxMgr.On("ResolveGasLimit", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(pldtypes.HexUint64(21000), nil)
 			mc.db.ExpectExec("INSERT.*transactions").WillReturnResult(driver.ResultNoRows)
 			mc.db.ExpectExec("INSERT.*transaction_history").WillReturnResult(driver.ResultNoRows)
 			mc.publicTxMgr.On("WriteNewTransactions", mock.Anything, mock.Anything, mock.Anything).Return(nil, fmt.Errorf("pop"))
@@ -1319,6 +1319,43 @@ func TestPrepareChainedPrivateTransactionNoIdempotencyKey(t *testing.T) {
 	})
 	assert.Regexp(t, "PD012223", err)
 
+}
+
+func TestPrepareChainedPrivateTransactionUnresolvedSender(t *testing.T) {
+	ctx, txm, done := newTestTransactionManager(t, true,
+		mockDomainContractResolve(t, "domain1"),
+	)
+	defer done()
+
+	tx := newTestInternalTransaction("tx1")
+	tx.From = ""
+	var chained *components.ChainedPrivateTransaction
+	err := txm.p.Transaction(ctx, func(ctx context.Context, dbTX persistence.DBTX) (err error) {
+		chained, err = txm.PrepareChainedPrivateTransaction(ctx, dbTX, "", uuid.New(), "domain1", nil, tx, pldapi.SubmitModeAuto)
+		return err
+	})
+	require.NoError(t, err)
+	assert.NotNil(t, chained.NewTransaction.Transaction.ID)
+	assert.Empty(t, chained.NewTransaction.Transaction.From)
+
+	err = txm.ResolveChainedPrivateTransactionSender(ctx, txm.p.NOTX(), chained, "signer1")
+	require.NoError(t, err)
+	assert.Equal(t, "signer1@node1", chained.NewTransaction.Transaction.From)
+	assert.Equal(t, "signer1", chained.NewTransaction.LocalFrom)
+}
+
+func TestResolveChainedPrivateTransactionSenderNotLocal(t *testing.T) {
+	ctx, txm, done := newTestTransactionManager(t, false, mockEmptyReceiptListeners)
+	defer done()
+
+	chained := &components.ChainedPrivateTransaction{
+		NewTransaction: &components.ValidatedTransaction{
+			ResolvedTransaction: components.ResolvedTransaction{Transaction: &pldapi.Transaction{}},
+		},
+	}
+	err := txm.ResolveChainedPrivateTransactionSender(ctx, txm.p.NOTX(), chained, "signer1@node2")
+	assert.Regexp(t, "PD012230", err)
+	assert.Empty(t, chained.NewTransaction.Transaction.From)
 }
 
 func TestUpsertInternalPrivateTxsFinalizeIDsInsertFail(t *testing.T) {

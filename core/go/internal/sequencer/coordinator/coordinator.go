@@ -48,7 +48,7 @@ import (
 type signingIdentityState struct {
 	mu    sync.Mutex
 	value string
-	used  bool // set when a transaction first retrieves the signing identity; cleared on key rotation
+	used  bool // set when anything is first dispatched under the signing identity; cleared on key rotation
 }
 
 // Coordinator is the interface that consumers should use to interact with the coordinator.
@@ -254,14 +254,6 @@ func (c *coordinator) Start(ctx context.Context) {
 
 	c.started = true
 
-	context.AfterFunc(ctx, func() {
-		// the dispatch loop may be waiting on this mutex when the context is cancelled - this wakes
-		// it up so it may exit
-		c.inFlightMutex.L.Lock()
-		c.inFlightMutex.Broadcast()
-		c.inFlightMutex.L.Unlock()
-	})
-
 	// Start the state machine event loop
 	go c.stateMachineEventLoop.Start(coordCtx)
 
@@ -335,6 +327,24 @@ func (c *coordinator) setDispatchedInFlight(txID uuid.UUID, inFlight bool) {
 		c.inFlightMutex.Signal()
 	}
 	c.metrics.SetInflightDispatchedTxns(len(c.inFlightTxns))
+}
+
+// setPooled is called synchronously by a coordinator transaction from within its state transition as
+// it enters or leaves State_Pooled, so the pool only ever holds transactions that are currently pooled.
+// Transactions only enter or leave State_Pooled on the coordinator event loop, so the pool needs no lock.
+// Pooling (or re-pooling) puts the transaction at the back of the queue for best-effort FIFO assembly,
+// so a transaction re-assembling after a revert follows any that have never been assembled. A
+// transaction that has already been cleaned up is not added back.
+func (c *coordinator) setPooled(txID uuid.UUID, pooled bool) {
+	txn := c.transactionsByID[txID]
+	if txn == nil {
+		return
+	}
+	if pooled {
+		c.addTransactionToBackOfPool(txn)
+	} else {
+		c.removeTransactionFromPool(txn)
+	}
 }
 
 func (c *coordinator) getTransactionsInStates(ctx context.Context, states []transaction.State) []transaction.CoordinatorTransaction {

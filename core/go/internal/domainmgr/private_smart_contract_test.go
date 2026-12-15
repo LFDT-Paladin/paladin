@@ -1199,6 +1199,40 @@ func TestPrepareTransactionPrivateResult(t *testing.T) {
 	}, prep.PreparedPrivateTransaction.TransactionBase)
 }
 
+func TestPrepareTransactionNoSigner(t *testing.T) {
+	for name, tc := range map[string]struct {
+		requiredSigner *string
+		expectedSigner string
+	}{
+		"left unset":                {},
+		"required by the domain":    {requiredSigner: confutil.P("required1"), expectedSigner: "required1"},
+		"required as an empty name": {requiredSigner: confutil.P("")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			td, done := newTestDomain(t, false, goodDomainConf(), mockSchemas(), mockHighestBlock)
+			defer done()
+
+			psc, tx := doDomainInitAssembleTransactionOK(t, td)
+			tx.Signer = ""
+
+			td.tp.Functions.PrepareTransaction = func(ctx context.Context, ptr *prototk.PrepareTransactionRequest) (*prototk.PrepareTransactionResponse, error) {
+				return &prototk.PrepareTransactionResponse{
+					Transaction: &prototk.PreparedTransaction{
+						FunctionAbiJson: fakeCoinExecuteABI,
+						ParamsJson:      `{}`,
+						RequiredSigner:  tc.requiredSigner,
+					},
+				}, nil
+			}
+
+			prep, err := psc.PrepareTransaction(td.ctx, td.c.dqc, td.c.dbTX, tx)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedSigner, prep.Signer)
+			assert.Equal(t, tc.expectedSigner, prep.PreparedPublicTransaction.From)
+		})
+	}
+}
+
 func TestPrepareTransactionPrivateBadAddr(t *testing.T) {
 	td, done := newTestDomain(t, false, goodDomainConf(), mockSchemas(), mockHighestBlock)
 	defer done()

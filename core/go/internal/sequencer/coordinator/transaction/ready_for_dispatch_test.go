@@ -318,52 +318,39 @@ func Test_notifyDependentsOfReadiness_DependentHandleEventError(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func Test_allocateSigningIdentity_WithDomainSigningIdentity(t *testing.T) {
+func Test_action_ApplyFixedSigningIdentity_WithDomainSigningIdentity(t *testing.T) {
 	ctx := t.Context()
 
 	txn, _ := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).
 		DomainSigningIdentity("domain-signer").
 		Build()
 
-	txn.allocateSigningIdentity(ctx)
-
+	err := action_ApplyFixedSigningIdentity(ctx, txn, nil)
+	require.NoError(t, err)
 	assert.Equal(t, "domain-signer", txn.pt.Signer)
 }
 
-func Test_allocateSigningIdentity_WithoutDomainSigningIdentity(t *testing.T) {
-	ctx := t.Context()
-
-	txn, _ := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).
-		CoordinatorSigningIdentity("coordinator-signer").
-		Build()
-
-	txn.allocateSigningIdentity(ctx)
-
-	assert.Equal(t, "coordinator-signer", txn.pt.Signer)
-}
-
-func Test_action_AllocateSigningIdentity_WithExistingSigner(t *testing.T) {
+func Test_action_ApplyFixedSigningIdentity_WithExistingSigner(t *testing.T) {
 	ctx := t.Context()
 
 	txn, _ := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).
 		Signer("existing-signer").
+		DomainSigningIdentity("domain-signer").
 		Build()
 
-	err := action_AllocateSigningIdentity(ctx, txn, nil)
+	err := action_ApplyFixedSigningIdentity(ctx, txn, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "existing-signer", txn.pt.Signer)
 }
 
-func Test_action_AllocateSigningIdentity_WithoutSigner(t *testing.T) {
+func Test_action_ApplyFixedSigningIdentity_Unconstrained_LeavesSignerUnset(t *testing.T) {
 	ctx := t.Context()
 
-	txn, _ := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).
-		CoordinatorSigningIdentity("coordinator-signer").
-		Build()
+	txn, _ := NewTransactionBuilderForTesting(t, State_Ready_For_Dispatch).Build()
 
-	err := action_AllocateSigningIdentity(ctx, txn, nil)
+	err := action_ApplyFixedSigningIdentity(ctx, txn, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "coordinator-signer", txn.pt.Signer)
+	assert.Empty(t, txn.pt.Signer)
 }
 
 func TestDependsOn_HasDependenciesNotReady_BlockedByDep(t *testing.T) {

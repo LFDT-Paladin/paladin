@@ -221,6 +221,10 @@ var stateDefinitionsMap = StateDefinitions{
 	State_Pooled: {
 		OnTransitionTo: []ActionRule{
 			{Action: action_InitializeForNewAssembly},
+			{Action: action_AddToPool},
+		},
+		OnTransitionFrom: []ActionRule{
+			{Action: action_RemoveFromPool},
 		},
 		Events: map[EventType]EventHandlers{
 			Event_Selected: {
@@ -843,7 +847,7 @@ var stateDefinitionsMap = StateDefinitions{
 		// State_Ready_For_Dispatch with its dispatch built, which is what guarantees a dependent's own
 		// prepare always finds this transaction's chained child.
 		OnTransitionTo: []ActionRule{
-			{Action: action_AllocateSigningIdentity},
+			{Action: action_ApplyFixedSigningIdentity},
 			{Action: action_StartPrepare},
 		},
 		OnTransitionFrom: []ActionRule{

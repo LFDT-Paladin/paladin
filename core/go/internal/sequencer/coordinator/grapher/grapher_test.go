@@ -334,7 +334,7 @@ func TestForgetTransactionAndLocks_UnknownTransaction_NoOp(t *testing.T) {
 	ctx := t.Context()
 	g := testGrapher(t)
 	unknown := uuid.New()
-	g.ForgetTransactionAndLocks(ctx, unknown)
+	assert.False(t, g.ForgetTransactionAndLocks(ctx, unknown))
 	assert.Nil(t, g.GetDependencies(ctx, unknown))
 }
 
@@ -411,7 +411,7 @@ func TestForgetTransactionAndLocks_ClearsMinterConsumerAndLocks(t *testing.T) {
 	require.NoError(t, g.AddMinter(ctx, []*prototk.EndorsableState{state}, minterID))
 	g.LockMintsOnCreate(ctx, []*prototk.EndorsableState{{Id: stateID.String()}}, minterID)
 	g.LockMintsOnReadAndSpend(ctx, endorsable(), endorsable(stateID), consumerID)
-	g.ForgetTransactionAndLocks(ctx, minterID)
+	assert.True(t, g.ForgetTransactionAndLocks(ctx, minterID), "create locks were removed")
 
 	// Transaction-indexed maps cleared
 	_, ok := g.transactionByOutputState[stateID.String()]
@@ -432,7 +432,7 @@ func TestForgetTransactionAndLocks_ClearsLocksForTransaction(t *testing.T) {
 	g.LockMintsOnReadAndSpend(ctx, endorsable(s), endorsable(), txID)
 	require.Contains(t, g.locksByTransaction, txID)
 	require.Contains(t, g.readLocksByStateID, s.String())
-	g.ForgetTransactionAndLocks(ctx, txID)
+	assert.False(t, g.ForgetTransactionAndLocks(ctx, txID), "only a read lock was removed")
 	_, ok := g.locksByTransaction[txID]
 	assert.False(t, ok)
 	_, ok = g.readLocksByStateID[s.String()]
@@ -447,7 +447,7 @@ func TestForgetTransactionAndLocks_AlreadyConfirmedTransaction_NoOp(t *testing.T
 	g.LockMintsOnReadAndSpend(ctx, endorsable(s), endorsable(), txID)
 	g.ForgetTransaction(ctx, txID, 100)
 	// Second call (from cleanUpTransaction) must be a no-op
-	g.ForgetTransactionAndLocks(ctx, txID)
+	assert.False(t, g.ForgetTransactionAndLocks(ctx, txID))
 	// The confirmed lock (no transaction) should still be present — ForgetTransactionAndLocks is a no-op once confirmed
 	data, err := g.ExportStatesAndLocks(ctx, "test-node")
 	require.NoError(t, err)

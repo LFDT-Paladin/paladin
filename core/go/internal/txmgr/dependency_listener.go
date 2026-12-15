@@ -34,11 +34,11 @@ func (tm *txManager) notifyDependentTransactions(ctx context.Context, dbTX persi
 			return err
 		}
 		for _, dep := range deps.PrereqOf {
+			resolvedTx, err := tm.getResolvedTransactionByIDWithinTX(ctx, dep, dbTX)
+			if err != nil {
+				return err
+			}
 			if receipt.Success {
-				resolvedTx, err := tm.getResolvedTransactionByIDWithinTX(ctx, dep, dbTX)
-				if err != nil {
-					return err
-				}
 				// Add the necessary post-commits to tap the sequencer manager once the DB is updated
 				dbTX.AddPostCommit(func(ctx context.Context) {
 					log.Debugf("Dependency %s successful, resuming TX %s", dep, receipt.TransactionID)
@@ -53,6 +53,7 @@ func (tm *txManager) notifyDependentTransactions(ctx context.Context, dbTX persi
 			} else {
 				log.Debugf("TX %s failed, inserting failure receipt for dependent TX %s", receipt.TransactionID, dep)
 				dependentFailureReceipts = append(dependentFailureReceipts, &components.ReceiptInput{
+					Domain:         resolvedTx.Transaction.Domain,
 					TransactionID:  dep,
 					ReceiptType:    components.RT_FailedWithMessage,
 					FailureMessage: i18n.NewError(ctx, msgs.MsgTxMgrDependencyFailed, receipt.TransactionID).Error(),
