@@ -4,7 +4,7 @@ ARG NODE_VERSION=26.13.1
 ARG PROTO_VERSION=28.2
 ARG GO_VERSION=1.26.8
 ARG GO_MIGRATE_VERSION=4.18.3
-ARG GRADLE_VERSION=8.5
+ARG GRADLE_VERSION=9.9.4
 ARG WASMER_VERSION=4.3.7
 
 # Additional JVM selection options
@@ -93,6 +93,8 @@ WORKDIR /app
 
 # Initialize gradle and build tasks
 COPY build.gradle settings.gradle ./
+# Gradle won't configure a project whose directory is missing, and each stage only copies in the projects it builds
+RUN mkdir -p $(sed -n -e "s/^include '\([a-z][^']*\)'$/\1/p" -e "s/.*projectDir = file('\([^']*\)')$/\1/p" settings.gradle | tr ':' '/')
 COPY buildSrc buildSrc
 RUN gradle --no-daemon --parallel :buildSrc:jar
 
