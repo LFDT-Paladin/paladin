@@ -66,7 +66,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".mermaid", ".zoomable-image", ".d2"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".zoomable-image", ".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -4978,7 +4978,7 @@ stateDiagram-v2
     Closing --&gt; Idle : HeartbeatInterval [!HasTransactionsInflight &amp;&amp; ClosingGracePeriodExpired &amp;&amp; InactiveGracePeriodExceeded]
     Closing --&gt; Observing : HeartbeatInterval [!HasTransactionsInflight &amp;&amp; ClosingGracePeriodExpired &amp;&amp; !InactiveGracePeriodExceeded]
     Closing --&gt; Elect : TransactionsDelegated [IsHigherPriorityThanCurrentActive &amp;&amp; !InactiveGracePeriodExceeded]
-    Closing --&gt; Active : TransactionsDelegated [!IsHigherPriorityThanCurrentActive &amp;&amp; InactiveGracePeriodExceeded]</code></pre> 
+    Closing --&gt; Active : TransactionsDelegated [InactiveGracePeriodExceeded]</code></pre> 
     <div class="panzoom-info-box panzoom-info-box-bottom panzoom-hidden">
 Hold "Alt" / "Option" to enable pan &amp; zoom
 </div>
