@@ -73,5 +73,5 @@ func TestSymbolExecCall(t *testing.T) {
 	res, err := h.ExecCall(ctx, parsedTx, req)
 
 	assert.NoError(t, err)
-	assert.Equal(t, `"MTK"`, res.ResultJson)
+	assert.Equal(t, `["MTK"]`, res.ResultJson)
 }

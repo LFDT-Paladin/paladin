@@ -38,7 +38,8 @@ func (h *decimalsHandler) InitCall(ctx context.Context, tx *types.ParsedTransact
 }
 
 func (h *decimalsHandler) ExecCall(ctx context.Context, tx *types.ParsedTransaction, req *prototk.ExecCallRequest) (*prototk.ExecCallResponse, error) {
-	decimalsJson, err := json.Marshal(tx.DomainConfig.Decimals)
+	// Function outputs are a tuple, so a bare JSON number is rejected.
+	decimalsJson, err := json.Marshal([]any{tx.DomainConfig.Decimals})
 	if err != nil {
 		return nil, err
 	}
