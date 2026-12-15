@@ -8,7 +8,7 @@ COPY solidity/tsconfig.json solidity/
 RUN cd solidity && npm ci && npm run compile
 
 # Stage 2: Build the pldtest binary
-FROM golang:1.26-bookworm AS go-builder
+FROM golang:1.27-bookworm AS go-builder
 WORKDIR /workspace
 
 COPY go.work go.work.sum ./
@@ -46,7 +46,7 @@ RUN cd test && go build \
     ./pldtest/
 
 # Stage 3: Runtime image
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ARG TARGETARCH
 
