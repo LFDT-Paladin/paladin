@@ -377,23 +377,15 @@ func (bi *blockIndexer) GetEventStreamStatus(ctx context.Context, id uuid.UUID) 
 	}, nil
 }
 
-func (bi *blockIndexer) getStreamList() []*eventStream {
-	bi.eventStreamsLock.Lock()
-	defer bi.eventStreamsLock.Unlock()
-	streams := make([]*eventStream, 0, len(bi.eventStreams))
-	for _, es := range bi.eventStreams {
-		streams = append(streams, es)
-	}
-	return streams
-}
-
 func (bi *blockIndexer) startEventStreams() {
-	for _, es := range bi.getStreamList() {
+	bi.eventStreamsLock.Lock()
+	for _, es := range bi.eventStreams {
 		if es.definition.Started == nil || *es.definition.Started {
 			// no possibility of error if not updating DB
 			_ = es.start(false)
 		}
 	}
+	bi.eventStreamsLock.Unlock()
 	select {
 	case bi.eventStreamsStarted <- struct{}{}:
 	default: // a previous start is still unread
