@@ -400,7 +400,6 @@ func (ptm *pubTxManager) WriteReceivedPublicTransactionSubmissions(ctx context.C
 					},
 					DoNothing: true,
 				},
-				clause.Returning{Columns: []clause.Column{{Name: "pub_txn_id"}}},
 			).
 			Create(&persistedTransactions).
 			Error
@@ -408,20 +407,34 @@ func (ptm *pubTxManager) WriteReceivedPublicTransactionSubmissions(ctx context.C
 			return err
 		}
 
+		// Rows skipped as duplicates return no ID, so the IDs returned by the insert cannot be matched to the
+		// transactions by position. Every ID is read back by the transaction's sender and nonce instead.
+		type senderNonce struct {
+			from  pldtypes.EthAddress
+			nonce uint64
+		}
+		froms := make([]pldtypes.EthAddress, len(persistedTransactions))
+		nonces := make([]uint64, len(persistedTransactions))
+		for i, tx := range persistedTransactions {
+			froms[i] = tx.From
+			nonces[i] = *tx.Nonce
+		}
+		var existing []*DBPublicTxn
+		err = dbTX.DB(ctx).
+			Table("public_txns").
+			Select("pub_txn_id", "from", "nonce").
+			Where(`"from" IN ? AND nonce IN ?`, froms, nonces).
+			Find(&existing).
+			Error
+		if err != nil {
+			return err
+		}
+		ids := make(map[senderNonce]uint64, len(existing))
+		for _, e := range existing {
+			ids[senderNonce{e.From, *e.Nonce}] = e.PublicTxnID
+		}
 		for _, tx := range persistedTransactions {
-			if tx.PublicTxnID != 0 {
-				continue
-			}
-			existing := &DBPublicTxn{}
-			err = dbTX.DB(ctx).
-				Table("public_txns").
-				Where(`"from" = ? AND nonce = ?`, tx.From, tx.Nonce).
-				Take(existing).
-				Error
-			if err != nil {
-				return err
-			}
-			tx.PublicTxnID = existing.PublicTxnID
+			tx.PublicTxnID = ids[senderNonce{tx.From, *tx.Nonce}]
 		}
 	}
 

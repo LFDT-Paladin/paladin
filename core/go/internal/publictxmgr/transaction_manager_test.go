@@ -1413,6 +1413,68 @@ func TestWriteReceivedPublicTransactionSubmissionsMultipleTransactionsNoCrossCon
 	assert.Equal(t, testTxIDB, txB.Transaction)
 }
 
+func receivedSubmission(from *pldtypes.EthAddress, nonce uint64, txHash pldtypes.Bytes32, txID uuid.UUID) *pldapi.PublicTxWithBinding {
+	return &pldapi.PublicTxWithBinding{
+		PublicTx: &pldapi.PublicTx{
+			From:    *from,
+			Nonce:   confutil.P(pldtypes.HexUint64(nonce)),
+			Data:    []byte(txID.String()),
+			Created: pldtypes.TimestampNow(),
+			PublicTxOptions: pldapi.PublicTxOptions{
+				Gas: confutil.P(pldtypes.HexUint64(21000)),
+			},
+			Submissions: []*pldapi.PublicTxSubmissionData{
+				{
+					Time:            pldtypes.TimestampNow(),
+					TransactionHash: txHash,
+				},
+			},
+			TransactionHash: &txHash,
+			Dispatcher:      "test-dispatcher",
+		},
+		PublicTxBinding: pldapi.PublicTxBinding{
+			Transaction:     txID,
+			TransactionType: pldapi.TransactionTypePrivate.Enum(),
+		},
+	}
+}
+
+func TestWriteReceivedPublicTransactionSubmissionsRedeliveredWithNewTransaction(t *testing.T) {
+	ctx, ptm, _, done := newTestPublicTxManager(t, true)
+	defer done()
+
+	from := pldtypes.RandAddress()
+	txHashA := pldtypes.RandBytes32()
+	txHashB := pldtypes.RandBytes32()
+	txIDA := uuid.New()
+	txIDB := uuid.New()
+	submissionA := receivedSubmission(from, 1, txHashA, txIDA)
+	submissionB := receivedSubmission(from, 2, txHashB, txIDB)
+
+	for _, batch := range [][]*pldapi.PublicTxWithBinding{{submissionA}, {submissionA, submissionB}} {
+		err := ptm.p.Transaction(ctx, func(ctx context.Context, dbTX persistence.DBTX) error {
+			return ptm.WriteReceivedPublicTransactionSubmissions(ctx, dbTX, batch)
+		})
+		require.NoError(t, err)
+	}
+
+	results, err := ptm.QueryPublicTxWithBindings(ctx, ptm.p.NOTX(), nil)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+
+	byHash := make(map[pldtypes.Bytes32]*pldapi.PublicTxWithBinding)
+	for _, tx := range results {
+		require.Len(t, tx.Submissions, 1)
+		byHash[tx.Submissions[0].TransactionHash] = tx
+	}
+	require.Contains(t, byHash, txHashA)
+	assert.Equal(t, txIDA, byHash[txHashA].Transaction)
+	assert.Equal(t, uint64(1), byHash[txHashA].Nonce.Uint64())
+	require.Contains(t, byHash, txHashB)
+	assert.Equal(t, txIDB, byHash[txHashB].Transaction)
+	assert.Equal(t, uint64(2), byHash[txHashB].Nonce.Uint64())
+}
+
 func TestWriteReceivedPublicTransactionSubmissionsDBError(t *testing.T) {
 	ctx := context.Background()
 	_, ptm, m, done := newTestPublicTxManager(t, false, func(mocks *mocksAndTestControl, conf *pldconf.PublicTxManagerConfig) {
@@ -1459,7 +1521,7 @@ func TestWriteReceivedPublicTransactionSubmissionsDBError(t *testing.T) {
 }
 
 func TestWriteReceivedPublicTransactionSubmissionsBindingDBError(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, ptm, m, done := newTestPublicTxManager(t, false, func(mocks *mocksAndTestControl, conf *pldconf.PublicTxManagerConfig) {
 		mocks.disableManagerStart = true
 	})
@@ -1497,6 +1559,7 @@ func TestWriteReceivedPublicTransactionSubmissionsBindingDBError(t *testing.T) {
 	txns[0].TransactionHash = &testTxHash
 
 	m.db.ExpectQuery("INSERT.*public_txns").WillReturnRows(sqlmock.NewRows([]string{"pub_txn_id"}).AddRow(1))
+	m.db.ExpectQuery("SELECT.*public_txns").WillReturnRows(sqlmock.NewRows([]string{"pub_txn_id", "from", "nonce"}).AddRow(1, testAddress, 42))
 	m.db.ExpectQuery("INSERT.*public_txn_bindings").WillReturnError(fmt.Errorf("binding database error"))
 
 	err := ptm.WriteReceivedPublicTransactionSubmissions(ctx, m.allComponents.Persistence().NOTX(), txns)
@@ -1504,7 +1567,7 @@ func TestWriteReceivedPublicTransactionSubmissionsBindingDBError(t *testing.T) {
 }
 
 func TestWriteReceivedPublicTransactionSubmissionsSubmissionDBError(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, ptm, m, done := newTestPublicTxManager(t, false, func(mocks *mocksAndTestControl, conf *pldconf.PublicTxManagerConfig) {
 		mocks.disableManagerStart = true
 	})
@@ -1542,6 +1605,7 @@ func TestWriteReceivedPublicTransactionSubmissionsSubmissionDBError(t *testing.T
 	txns[0].TransactionHash = &testTxHash
 
 	m.db.ExpectQuery("INSERT.*public_txns").WillReturnRows(sqlmock.NewRows([]string{"pub_txn_id"}).AddRow(1))
+	m.db.ExpectQuery("SELECT.*public_txns").WillReturnRows(sqlmock.NewRows([]string{"pub_txn_id", "from", "nonce"}).AddRow(1, testAddress, 42))
 	m.db.ExpectQuery("INSERT.*public_txn_bindings").WillReturnRows(sqlmock.NewRows([]string{"pub_txn_id"}).AddRow(1))
 	m.db.ExpectQuery("INSERT.*public_submissions").WillReturnError(fmt.Errorf("submission database error"))
 
@@ -1974,7 +2038,7 @@ func TestUpdateTransactionGasEstimateRejectedNoRevertData(t *testing.T) {
 }
 
 func TestWriteReceivedPublicTransactionSubmissionsLookupExistingDBError(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	_, ptm, m, done := newTestPublicTxManager(t, false, func(mocks *mocksAndTestControl, conf *pldconf.PublicTxManagerConfig) {
 		mocks.disableManagerStart = true
 	})
@@ -2002,9 +2066,9 @@ func TestWriteReceivedPublicTransactionSubmissionsLookupExistingDBError(t *testi
 		},
 	}
 
-	// INSERT returns pub_txn_id=0 (DoNothing conflict: existing row with same from+nonce)
-	m.db.ExpectQuery("INSERT.*public_txns").WillReturnRows(sqlmock.NewRows([]string{"pub_txn_id"}).AddRow(0))
-	// Subsequent Take query to look up the existing tx fails
+	// INSERT returns no pub_txn_id (DoNothing conflict: existing row with same from+nonce)
+	m.db.ExpectQuery("INSERT.*public_txns").WillReturnRows(sqlmock.NewRows([]string{"pub_txn_id"}))
+	// Subsequent query to look up the transactions' IDs fails
 	m.db.ExpectQuery("SELECT.*public_txns").WillReturnError(fmt.Errorf("lookup error"))
 
 	err := ptm.WriteReceivedPublicTransactionSubmissions(ctx, m.allComponents.Persistence().NOTX(), txns)
