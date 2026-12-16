@@ -14,6 +14,29 @@ entries:
     version: 0.0.0
   paladin-operator:
   - apiVersion: v2
+    appVersion: v1.0.1-rc.2
+    created: "2026-12-16T18:22:08.012338186Z"
+    dependencies:
+    - condition: installCRDs
+      name: paladin-operator-crd
+      repository: file://../paladin-operator-crd/
+      version: 1.0.1-rc.2
+    - condition: prometheus.enabled
+      name: prometheus-namespace
+      repository: file://../prometheus-namespace/
+      version: 0.0.0
+    - condition: prometheus.enabled
+      name: prometheus
+      repository: https://prometheus-community.github.io/helm-charts
+      version: 15.8.0
+    description: A Helm chart for Kubernetes
+    digest: f5a1491536cbefc49891ac58ca2eedd5e84a77b6ff1be55389ba86b099c70a88
+    name: paladin-operator
+    type: application
+    urls:
+    - https://github.com/LFDT-Paladin/paladin/releases/download/paladin-operator-1.0.1-rc.2/paladin-operator-1.0.1-rc.2.tgz
+    version: 1.0.1-rc.2
+  - apiVersion: v2
     appVersion: v1.0.1-rc.1
     created: "2026-09-28T13:30:23.90174793Z"
     dependencies:
@@ -1840,6 +1863,16 @@ entries:
     version: 0.0.0
   paladin-operator-crd:
   - apiVersion: v2
+    appVersion: v1.0.1-rc.2
+    created: "2026-12-16T18:22:08.217390038Z"
+    description: A Helm chart for Kubernetes
+    digest: a8935823be4cfe809ff64e1cf57ec35ca00854e2ace3587f8217639502887987
+    name: paladin-operator-crd
+    type: application
+    urls:
+    - https://github.com/LFDT-Paladin/paladin/releases/download/paladin-operator-crd-1.0.1-rc.2/paladin-operator-crd-1.0.1-rc.2.tgz
+    version: 1.0.1-rc.2
+  - apiVersion: v2
     appVersion: v1.0.1-rc.1
     created: "2026-09-28T13:30:24.357397651Z"
     description: A Helm chart for Kubernetes
@@ -2511,4 +2544,4 @@ entries:
     urls:
     - https://github.com/LF-Decentralized-Trust-labs/paladin/releases/download/prometheus-namespace-0.0.0/prometheus-namespace-0.0.0.tgz
     version: 0.0.0
-generated: "2026-09-28T15:49:51.261623468Z"
+generated: "2026-12-16T18:22:08.217994756Z"
