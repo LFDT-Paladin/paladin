@@ -2,14 +2,14 @@ module github.com/LFDT-Paladin/paladin/common/go
 
 go 1.26.0
 
-toolchain go1.26.8
+toolchain go1.26.12
 
 require (
 	github.com/LFDT-Paladin/paladin/config v0.0.0-00010101000000-000000000000
 	github.com/pkg/errors v0.9.1
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/zap v1.28.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 )
 

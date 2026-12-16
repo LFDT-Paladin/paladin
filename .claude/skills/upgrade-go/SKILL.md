@@ -112,6 +112,16 @@ grep -rn "golang:1\." --include="Dockerfile*" .
 grep -rn "go-version:" .github/
 ```
 
+## Phase 8: Tidy the workspace
+
+Always finish with the Gradle task, even for a toolchain-only bump:
+
+```bash
+./gradlew goModTidy
+```
+
+It runs `go work sync`, then `go mod tidy` and `go mod download` across every module in `go.work`. `go work sync` aligns each module's requirements with the versions the workspace builds with, and the run also prunes stale entries from `go.work.sum`. Review those changes with the rest of the upgrade.
+
 ## Communicating to developers
 
 Include in the PR description or release notes so developers know what to run after pulling:
