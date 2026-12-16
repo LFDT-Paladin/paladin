@@ -439,28 +439,23 @@ func (cm *componentManager) StartManagers() (err error) {
 }
 
 func (cm *componentManager) CompleteStart() error {
-	// Wait for the domain plugins to all start
+	// The sequencer manager uses domains, transports and registry entries as soon as it starts
 	err := cm.pluginManager.WaitForInit(cm.bgCtx, prototk.PluginInfo_DOMAIN)
 	err = cm.wrapIfErr(err, msgs.MsgComponentWaitPluginStartError)
-
-	// Wait for RPC auth plugins if configured
-	if len(cm.conf.RPCAuthorizers) > 0 {
-		err = cm.pluginManager.WaitForInit(cm.bgCtx, prototk.PluginInfo_RPC_AUTH)
-		err = cm.wrapIfErr(err, msgs.MsgComponentWaitPluginStartError)
-	}
-
-	// Wait for transport plugins to complete ConfigureTransport before starting sequencer
 	if err == nil {
 		err = cm.pluginManager.WaitForInit(cm.bgCtx, prototk.PluginInfo_TRANSPORT)
 		err = cm.wrapIfErr(err, msgs.MsgComponentWaitPluginStartError)
 	}
+	if err == nil {
+		err = cm.pluginManager.WaitForInit(cm.bgCtx, prototk.PluginInfo_REGISTRY)
+		err = cm.wrapIfErr(err, msgs.MsgComponentWaitPluginStartError)
+	}
 
-	// then start the block indexer
+	// The block indexer must be running before anything submits transactions
 	if err == nil {
 		err = cm.startBlockIndexer()
 	}
 
-	// We need the domains to have initialised before we can use them in the sequencer
 	if err == nil {
 		err = cm.sequencerManager.Start()
 		err = cm.addIfStarted("sequencer_manager", cm.sequencerManager, err, msgs.MsgComponentDistributedSequencerStartError)
@@ -472,6 +467,10 @@ func (cm *componentManager) CompleteStart() error {
 
 		// Validate that all configured RPC authorizers are included in the authorizers array
 		if len(cm.conf.RPCAuthorizers) > 0 {
+			err = cm.pluginManager.WaitForInit(cm.bgCtx, prototk.PluginInfo_RPC_AUTH)
+			err = cm.wrapIfErr(err, msgs.MsgComponentWaitPluginStartError)
+		}
+		if err == nil && len(cm.conf.RPCAuthorizers) > 0 {
 			authorizersMap := make(map[string]bool, len(cm.conf.RPCServer.Authorizers))
 			for _, authName := range cm.conf.RPCServer.Authorizers {
 				authorizersMap[authName] = true
