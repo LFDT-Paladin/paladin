@@ -38,7 +38,8 @@ func (h *symbolHandler) InitCall(ctx context.Context, tx *types.ParsedTransactio
 }
 
 func (h *symbolHandler) ExecCall(ctx context.Context, tx *types.ParsedTransaction, req *prototk.ExecCallRequest) (*prototk.ExecCallResponse, error) {
-	symbolJson, err := json.Marshal(tx.DomainConfig.Symbol)
+	// Function outputs are a tuple, so a bare JSON string is rejected.
+	symbolJson, err := json.Marshal([]any{tx.DomainConfig.Symbol})
 	if err != nil {
 		return nil, err
 	}

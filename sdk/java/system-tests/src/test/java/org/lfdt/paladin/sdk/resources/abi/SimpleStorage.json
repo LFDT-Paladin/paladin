@@ -1,0 +1,68 @@
+{
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "x",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "x",
+          "type": "uint256"
+        }
+      ],
+      "name": "Changed",
+      "type": "event"
+    },
+    {
+      "inputs": [],
+      "name": "get",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "x",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "_x",
+          "type": "uint256"
+        }
+      ],
+      "name": "set",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "storedData",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "bytecode": "0x608060405234801561000f575f5ffd5b506040516102c73803806102c7833981810160405281019061003191906100be565b6100408161004660201b60201c565b50610111565b805f819055507f938d2ee5be9cfb0f7270ee2eff90507e94b37625d9d2b3a61c97d30a4560b8295f5460405161007c91906100f8565b60405180910390a150565b5f5ffd5b5f819050919050565b61009d8161008b565b81146100a7575f5ffd5b50565b5f815190506100b881610094565b92915050565b5f602082840312156100d3576100d2610087565b5b5f6100e0848285016100aa565b91505092915050565b6100f28161008b565b82525050565b5f60208201905061010b5f8301846100e9565b92915050565b6101a98061011e5f395ff3fe608060405234801561000f575f5ffd5b506004361061003f575f3560e01c80632a1afcd91461004357806360fe47b1146100615780636d4ce63c1461007d575b5f5ffd5b61004b61009b565b6040516100589190610101565b60405180910390f35b61007b60048036038101906100769190610148565b6100a0565b005b6100856100e1565b6040516100929190610101565b60405180910390f35b5f5481565b805f819055507f938d2ee5be9cfb0f7270ee2eff90507e94b37625d9d2b3a61c97d30a4560b8295f546040516100d69190610101565b60405180910390a150565b5f5f54905090565b5f819050919050565b6100fb816100e9565b82525050565b5f6020820190506101145f8301846100f2565b92915050565b5f5ffd5b610127816100e9565b8114610131575f5ffd5b50565b5f813590506101428161011e565b92915050565b5f6020828403121561015d5761015c61011a565b5b5f61016a84828501610134565b9150509291505056fea26469706673582212206abce7e8132cfcaee842d83d30c6e352dac3e6c29a6434333dccf63bbe4ad2bb64736f6c634300081e0033"
+}

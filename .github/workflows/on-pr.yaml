@@ -52,6 +52,18 @@ jobs:
       operator-image: paladin.io/paladin-operator
       operator-image-tag: ${{ github.sha }}
 
+  # Calls the Java SDK workflow, which uses the single-node workflow.
+  # The tests run on the same runner as the cluster. A test failure does not
+  # fail this workflow, and this job is omitted from the required `build` check.
+  java-sdk-integration:
+    needs: [build-core-image, build-operator-image]
+    uses: ./.github/workflows/java-sdk-integration.yaml
+    with:
+      paladin-image: paladin.io/paladin
+      paladin-image-tag: ${{ github.sha }}
+      operator-image: paladin.io/paladin-operator
+      operator-image-tag: ${{ github.sha }}
+
   validate-examples:
     runs-on: ubuntu-latest
     steps:

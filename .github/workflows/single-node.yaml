@@ -1,0 +1,174 @@
+# Copyright © 2026 Kaleido, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with
+# the License. You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
+# an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: Single node
+
+permissions:
+  contents: read
+
+# Shared Kind install for tests that need one Paladin node and one Besu node.
+# Call this workflow from a test workflow and pass test-command. The command
+# runs on this runner, while the cluster is still up. A later job cannot
+# attach to the cluster with `needs`, because Kind is local to this runner.
+# This workflow is not a pull-request job on its own.
+on:
+  workflow_call:
+    inputs:
+      paladin-image:
+        required: true
+        type: string
+      paladin-image-tag:
+        required: true
+        type: string
+      operator-image:
+        required: true
+        type: string
+      operator-image-tag:
+        required: true
+        type: string
+      cluster-name:
+        required: false
+        type: string
+        default: paladin
+      namespace:
+        required: false
+        type: string
+        default: paladin
+      test-command:
+        description: Command to run against the live cluster. Empty installs the node and then deletes it.
+        required: false
+        type: string
+        default: ""
+      test-report-path:
+        description: Report directory to upload after test-command. Empty skips the upload.
+        required: false
+        type: string
+        default: ""
+      test-report-name:
+        description: Artifact name for test-report-path.
+        required: false
+        type: string
+        default: single-node-test-reports
+      log-artifact-name:
+        description: Artifact name for cluster logs uploaded on failure.
+        required: false
+        type: string
+        default: single-node-logs
+      continue-on-test-failure:
+        description: When true, a failure in this job does not fail the caller workflow.
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      paladin-image:
+        required: true
+        type: string
+      paladin-image-tag:
+        required: true
+        type: string
+      operator-image:
+        required: true
+        type: string
+      operator-image-tag:
+        required: true
+        type: string
+      cluster-name:
+        required: false
+        type: string
+        default: paladin
+      namespace:
+        required: false
+        type: string
+        default: paladin
+      test-command:
+        description: Command to run against the live cluster. Empty installs the node and then deletes it.
+        required: false
+        type: string
+        default: ""
+      test-report-path:
+        description: Report directory to upload after test-command. Empty skips the upload.
+        required: false
+        type: string
+        default: ""
+      test-report-name:
+        description: Artifact name for test-report-path.
+        required: false
+        type: string
+        default: single-node-test-reports
+      log-artifact-name:
+        description: Artifact name for cluster logs uploaded on failure.
+        required: false
+        type: string
+        default: single-node-logs
+      continue-on-test-failure:
+        description: When true, a failure in this job does not fail the caller workflow.
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  single-node:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ inputs.continue-on-test-failure }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up one Paladin node
+        uses: ./.github/actions/single-node
+        with:
+          paladin-image: ${{ inputs.paladin-image }}
+          paladin-image-tag: ${{ inputs.paladin-image-tag }}
+          operator-image: ${{ inputs.operator-image }}
+          operator-image-tag: ${{ inputs.operator-image-tag }}
+          cluster-name: ${{ inputs.cluster-name }}
+          namespace: ${{ inputs.namespace }}
+
+      - name: Run tests
+        if: inputs.test-command != ''
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: bash -euo pipefail -c "$TEST_COMMAND"
+
+      - name: Upload test reports
+        if: always() && inputs.test-report-path != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.test-report-name }}
+          path: ${{ inputs.test-report-path }}
+          if-no-files-found: ignore
+
+      - name: Save logs
+        if: failure()
+        run: |
+          kubectl logs deployment/paladin-operator -n ${{ inputs.namespace }} > operator.log || true
+          kubectl logs statefulset/paladin-node1 -n ${{ inputs.namespace }} > sfs-paladin-1.log || true
+          kubectl logs statefulset/besu-node1 -n ${{ inputs.namespace }} > sfs-besu-1.log || true
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.log-artifact-name }}
+          path: |
+            operator.log
+            sfs-paladin-1.log
+            sfs-besu-1.log
+          if-no-files-found: ignore
+
+      - name: Delete Kind cluster
+        if: always()
+        run: kind delete cluster --name ${{ inputs.cluster-name }} || true

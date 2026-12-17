@@ -73,5 +73,5 @@ func TestDecimalsExecCall(t *testing.T) {
 	res, err := h.ExecCall(ctx, parsedTx, req)
 
 	assert.NoError(t, err)
-	assert.Equal(t, `"0x4"`, res.ResultJson)
+	assert.Equal(t, `["0x4"]`, res.ResultJson)
 }

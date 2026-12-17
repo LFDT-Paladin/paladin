@@ -38,7 +38,8 @@ func (h *nameHandler) InitCall(ctx context.Context, tx *types.ParsedTransaction,
 }
 
 func (h *nameHandler) ExecCall(ctx context.Context, tx *types.ParsedTransaction, req *prototk.ExecCallRequest) (*prototk.ExecCallResponse, error) {
-	nameJson, err := json.Marshal(tx.DomainConfig.Name)
+	// Function outputs are a tuple, so a bare JSON string is rejected.
+	nameJson, err := json.Marshal([]any{tx.DomainConfig.Name})
 	if err != nil {
 		return nil, err
 	}
