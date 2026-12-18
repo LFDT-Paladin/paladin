@@ -14,7 +14,7 @@
     "copy-file": "^11.1.0",
     "minimist": "^1.2.8",
     "node-fetch": "^3.3.2",
-    "tar": "^7.5.2",
+    "tar": "^8.1.7",
     "typescript": "^5.9.3"
   },
   "dependencies": {

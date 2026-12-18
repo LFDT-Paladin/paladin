@@ -11,7 +11,7 @@
   "license": "Apache-2.0",
   "devDependencies": {
     "@iden3/contracts": "github:kaleido-io/contracts#keccak256",
-    "@iden3/js-merkletree": "file://./js-merkletree",
+    "@iden3/js-merkletree": "github:kaleido-io/js-merkletree#1317ade585d402f7304748cf02a8adc19e27fb59",
     "@lfdecentralizedtrust/zeto-contracts": "v0.2.2",
     "@nomicfoundation/hardhat-network-helpers": "^1.0.10",
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",

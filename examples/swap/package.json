@@ -23,5 +23,10 @@
     "@lfdecentralizedtrust/paladin-sdk": "file:../../sdk/typescript",
     "ethers": "6.17.0",
     "paladin-example-common": "file:../common"
+  },
+  "overrides": {
+    "ethers": {
+      "ws": "^8.23.2"
+    }
   }
 }
