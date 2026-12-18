@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.HashMap;
@@ -40,9 +41,9 @@ import org.lfdt.paladin.sdk.core.json.PaladinObjectMapper;
 import org.lfdt.paladin.sdk.core.privacygroup.PrivacyGroup;
 import org.lfdt.paladin.sdk.core.types.EthAddress;
 import org.lfdt.paladin.sdk.core.types.HexBytes;
-import org.lfdt.paladin.sdk.domains.FakeRpcClient;
+import org.lfdt.paladin.sdk.testing.mock.MockRpcClient;
 
-@SuppressWarnings("resource") // FakeRpcClient.close() is a no-op
+@SuppressWarnings("resource") // in-memory client; tests do not close it
 class PentePrivacyGroupTest {
 
   static final String GROUP_ID = "0x1234";
@@ -57,7 +58,7 @@ class PentePrivacyGroupTest {
   static final AbiEntry GET =
       AbiEntry.function("get").output(AbiParameter.builder("x", "uint256").build()).build();
 
-  private FakeRpcClient rpc;
+  private MockRpcClient rpc;
   private PentePrivacyGroup group;
 
   static PrivacyGroup privacyGroup(final boolean deployed) {
@@ -72,35 +73,44 @@ class PentePrivacyGroupTest {
     return PaladinObjectMapper.shared().convertValue(json, PrivacyGroup.class);
   }
 
-  static PentePrivacyGroup deployedGroup(final FakeRpcClient rpc) {
+  static PentePrivacyGroup deployedGroup(final MockRpcClient rpc) {
     return new PentePrivacyGroup(PaladinClient.wrap(rpc), privacyGroup(true));
   }
 
   @BeforeEach
   void setUp() {
-    rpc =
-        new FakeRpcClient()
-            .respond("pgroup_sendTransaction", "\"" + TX_ID + "\"")
-            .respond("pgroup_call", "{\"x\":\"42\"}");
+    rpc = new MockRpcClient();
+    rpc.on("pgroup_sendTransaction").thenReturn(TX_ID);
+    rpc.on("pgroup_call").thenReturn(json("{\"x\":\"42\"}"));
     group = deployedGroup(rpc);
   }
 
   private void receipts(final boolean success, final String domainReceipt) {
-    rpc.respond(
-        "ptx_getTransactionReceipt",
-        "{\"id\":\""
-            + TX_ID
-            + "\",\"sequence\":1,\"success\":"
-            + success
-            + (success ? "" : ",\"failureMessage\":\"reverted\"")
-            + "}");
-    rpc.respond(
-        "ptx_getTransactionReceiptFull",
-        "{\"id\":\""
-            + TX_ID
-            + "\",\"sequence\":1,\"success\":true,\"domainReceipt\":"
-            + domainReceipt
-            + "}");
+    rpc.on("ptx_getTransactionReceipt")
+        .thenReturn(
+            json(
+                "{\"id\":\""
+                    + TX_ID
+                    + "\",\"sequence\":1,\"success\":"
+                    + success
+                    + (success ? "" : ",\"failureMessage\":\"reverted\"")
+                    + "}"));
+    rpc.on("ptx_getTransactionReceiptFull")
+        .thenReturn(
+            json(
+                "{\"id\":\""
+                    + TX_ID
+                    + "\",\"sequence\":1,\"success\":true,\"domainReceipt\":"
+                    + domainReceipt
+                    + "}"));
+  }
+
+  private static JsonNode json(final String raw) {
+    try {
+      return PaladinObjectMapper.shared().readTree(raw);
+    } catch (final JsonProcessingException e) {
+      throw new AssertionError(e);
+    }
   }
 
   private static Throwable failure(final Runnable join) {
@@ -149,7 +159,7 @@ class PentePrivacyGroupTest {
 
     assertEquals(UUID.fromString(TX_ID), deployment.id().join());
     assertSame(deployment.id(), deployment.transaction().id());
-    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").param(0);
     assertEquals("pente", body.get("domain").asText());
     assertEquals(GROUP_ID, body.get("group").asText());
     assertEquals("alice", body.get("from").asText());
@@ -167,7 +177,7 @@ class PentePrivacyGroupTest {
         new PenteDeployParams(null, HexBytes.fromString("0x6000"), "alice", null),
         Optional.empty());
 
-    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").param(0);
     assertEquals("constructor", body.get("function").get("type").asText());
     assertFalse(body.has("idempotencyKey"));
     assertFalse(body.has("input"));
@@ -185,7 +195,7 @@ class PentePrivacyGroupTest {
     assertEquals(
         EthAddress.fromString(PRIVATE_ADDRESS),
         deployment.waitForDeploy(Duration.ofSeconds(5)).join());
-    assertEquals(TX_ID, rpc.lastCall("ptx_getTransactionReceiptFull").body().asText());
+    assertEquals(TX_ID, rpc.lastCall("ptx_getTransactionReceiptFull").param(0).asText());
   }
 
   @Test
@@ -226,7 +236,7 @@ class PentePrivacyGroupTest {
             "alice", EthAddress.fromString(PRIVATE_ADDRESS), SET, Map.of("x", 1)),
         Optional.of("tx-1"));
 
-    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").param(0);
     assertEquals("alice", body.get("from").asText());
     assertEquals(PRIVATE_ADDRESS, body.get("to").asText());
     assertEquals("set", body.get("function").get("name").asText());
@@ -246,7 +256,7 @@ class PentePrivacyGroupTest {
             .id()
             .join());
 
-    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").param(0);
     assertFalse(body.has("input"));
     assertFalse(body.has("idempotencyKey"));
   }
@@ -261,7 +271,7 @@ class PentePrivacyGroupTest {
             .join();
 
     assertEquals("42", result.get("x").asText());
-    final JsonNode body = rpc.lastCall("pgroup_call").body();
+    final JsonNode body = rpc.lastCall("pgroup_call").param(0);
     assertEquals("bob", body.get("from").asText());
     assertEquals("get", body.get("function").get("name").asText());
     assertEquals(GROUP_ID, body.get("group").asText());
@@ -278,14 +288,14 @@ class PentePrivacyGroupTest {
 
       assertEquals(
           PentePrivacyGroup.DEFAULT_CALL_FROM,
-          rpc.lastCall("pgroup_call").body().get("from").asText());
+          rpc.lastCall("pgroup_call").param(0).get("from").asText());
     }
   }
 
   @Test
   void usingSubmitsThroughAnotherClient() {
-    final FakeRpcClient other =
-        new FakeRpcClient().respond("pgroup_sendTransaction", "\"" + TX_ID + "\"");
+    final MockRpcClient other = new MockRpcClient();
+    other.on("pgroup_sendTransaction").thenReturn(TX_ID);
     final PentePrivacyGroup moved = group.using(PaladinClient.wrap(other));
 
     moved.sendTransaction(

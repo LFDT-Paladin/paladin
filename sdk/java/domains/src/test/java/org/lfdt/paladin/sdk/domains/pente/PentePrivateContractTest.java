@@ -37,23 +37,22 @@ import org.lfdt.paladin.sdk.client.exception.PaladinInvalidTransactionException;
 import org.lfdt.paladin.sdk.client.tx.SentTransaction;
 import org.lfdt.paladin.sdk.core.abi.AbiEntry;
 import org.lfdt.paladin.sdk.core.types.EthAddress;
-import org.lfdt.paladin.sdk.domains.FakeRpcClient;
+import org.lfdt.paladin.sdk.testing.mock.MockRpcClient;
 
-@SuppressWarnings("resource") // FakeRpcClient.close() is a no-op
+@SuppressWarnings("resource") // in-memory client; tests do not close it
 class PentePrivateContractTest {
 
   private static final EthAddress ADDRESS = EthAddress.fromString(PRIVATE_ADDRESS);
   private static final AbiEntry SET_EVENT = AbiEntry.event("set").build();
 
-  private FakeRpcClient rpc;
+  private MockRpcClient rpc;
   private PentePrivateContract contract;
 
   @BeforeEach
   void setUp() {
-    rpc =
-        new FakeRpcClient()
-            .respond("pgroup_sendTransaction", "\"" + TX_ID + "\"")
-            .respond("pgroup_call", "[\"42\"]");
+    rpc = new MockRpcClient();
+    rpc.on("pgroup_sendTransaction").thenReturn(TX_ID);
+    rpc.on("pgroup_call").thenReturn(List.of("42"));
     contract =
         new PentePrivateContract(
             PentePrivacyGroupTest.deployedGroup(rpc), List.of(SET_EVENT, SET, GET), ADDRESS);
@@ -72,7 +71,7 @@ class PentePrivateContractTest {
         contract.sendTransaction("alice", "set", Map.of("x", 5), Optional.of("k"));
 
     assertEquals(UUID.fromString(TX_ID), sent.id().join());
-    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("pgroup_sendTransaction").param(0);
     assertEquals(PRIVATE_ADDRESS, body.get("to").asText());
     assertEquals("function", body.get("function").get("type").asText());
     assertEquals("set", body.get("function").get("name").asText());
@@ -84,7 +83,7 @@ class PentePrivateContractTest {
   void missingDataIsAnEmptyArgumentList() {
     contract.sendTransaction("alice", "set", null, Optional.empty());
 
-    final JsonNode input = rpc.lastCall("pgroup_sendTransaction").body().get("input");
+    final JsonNode input = rpc.lastCall("pgroup_sendTransaction").param(0).get("input");
     assertTrue(input.isArray() && input.isEmpty(), input.toString());
   }
 
@@ -93,7 +92,7 @@ class PentePrivateContractTest {
     final JsonNode result = contract.call(null, "get", null).join();
 
     assertEquals("42", result.get(0).asText());
-    assertEquals("get", rpc.lastCall("pgroup_call").body().get("function").get("name").asText());
+    assertEquals("get", rpc.lastCall("pgroup_call").param(0).get("function").get("name").asText());
   }
 
   @Test
@@ -113,8 +112,8 @@ class PentePrivateContractTest {
 
   @Test
   void usingSubmitsThroughAnotherClient() {
-    final FakeRpcClient other =
-        new FakeRpcClient().respond("pgroup_sendTransaction", "\"" + TX_ID + "\"");
+    final MockRpcClient other = new MockRpcClient();
+    other.on("pgroup_sendTransaction").thenReturn(TX_ID);
     final PentePrivateContract moved = contract.using(PaladinClient.wrap(other));
 
     moved.sendTransaction("bob", "set", List.of(1), Optional.empty());

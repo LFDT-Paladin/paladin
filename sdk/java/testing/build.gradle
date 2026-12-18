@@ -1,4 +1,10 @@
-// Mock client, WireMock stubs, and Testcontainers support
+// In-memory mock client, fixtures, and assertions for SDK consumers.
+apply plugin: 'java-library'
+
 dependencies {
-    implementation project(':sdk:java:client')
+    // Exposed as `api`: consumers see these types in this module's public signatures
+    // (PaladinClient, JsonNode).
+    api project(':sdk:java:client')
+    api project(':sdk:java:core')
+    api 'com.fasterxml.jackson.core:jackson-databind:2.18.6'
 }
