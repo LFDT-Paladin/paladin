@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { ethers } from "hardhat";
+import { ethers } from "../helpers/network";
 
 describe("Recover", function () {
   it("recovers as expected", async function () {

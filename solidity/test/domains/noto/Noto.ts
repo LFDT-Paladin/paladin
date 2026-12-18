@@ -1,8 +1,7 @@
-import { loadFixture } from "@nomicfoundation/hardhat-toolbox/network-helpers";
 import { expect } from "chai";
 import { ZeroHash } from "ethers";
-import { ethers } from "hardhat";
-import { Noto, NotoFactory } from "../../../typechain-types";
+import { ethers, networkHelpers } from "../../helpers/network";
+import type { Noto, NotoFactory } from "../../../typechain-types";
 import {
   deployNotoFactory,
   deployNotoInstance,
@@ -14,7 +13,7 @@ import {
   doUnlock,
   fakeTXO,
   newUnlockHash,
-  NotoCreateLockArgs,
+  type NotoCreateLockArgs,
   randomBytes32,
 } from "./util";
 
@@ -51,7 +50,7 @@ describe("Noto", function () {
   }
 
   it("UTXO lifecycle and double-spend protections", async function () {
-    const { noto, notary } = await loadFixture(deployNotoFixture);
+    const { noto, notary } = await networkHelpers.loadFixture(deployNotoFixture);
 
     const txo1 = fakeTXO();
     const txo2 = fakeTXO();
@@ -121,7 +120,7 @@ describe("Noto", function () {
   });
 
   it("lock and unlock", async function () {
-    const { noto, notary } = await loadFixture(deployNotoFixture);
+    const { noto, notary } = await networkHelpers.loadFixture(deployNotoFixture);
     const [_, delegate, other] = await ethers.getSigners();
     expect(notary.address).to.not.equal(delegate.address);
 
@@ -306,7 +305,7 @@ describe("Noto", function () {
   });
 
   it("Duplicate TXID reverts transfer", async function () {
-    const { noto, notary } = await loadFixture(deployNotoFixture);
+    const { noto, notary } = await networkHelpers.loadFixture(deployNotoFixture);
 
     const txo1 = fakeTXO();
     const txo2 = fakeTXO();
@@ -324,7 +323,7 @@ describe("Noto", function () {
   });
 
   it("Duplicate TXID reverts lock, unlock, prepare unlock, and delegate lock", async function () {
-    const { noto, notary } = await loadFixture(deployNotoFixture);
+    const { noto, notary } = await networkHelpers.loadFixture(deployNotoFixture);
     const [_, delegate] = await ethers.getSigners();
     expect(notary.address).to.not.equal(delegate.address);
 
@@ -413,7 +412,7 @@ describe("Noto", function () {
   });
 
   it("Duplicate TXID reverts mint", async function () {
-    const { noto, notary } = await loadFixture(deployNotoFixture);
+    const { noto, notary } = await networkHelpers.loadFixture(deployNotoFixture);
 
     const txo1 = fakeTXO();
     const txo2 = fakeTXO();

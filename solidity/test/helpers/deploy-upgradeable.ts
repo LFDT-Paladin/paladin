@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
-import { ethers } from "hardhat";
+import { createRequire } from "module";
+import { ethers } from "./network";
 
 /**
  * Helper function to deploy an upgradeable contract using UUPS proxy pattern
@@ -18,7 +19,7 @@ export async function deployUpgradeableContract(
   const impl = await ImplFactory.deploy();
 
   // Get the ERC1967Proxy ABI and bytecode
-  const proxyArtifactPath = require.resolve(
+  const proxyArtifactPath = createRequire(import.meta.url).resolve(
     "@openzeppelin/contracts/build/contracts/ERC1967Proxy.json"
   );
   const proxyArtifact = JSON.parse(readFileSync(proxyArtifactPath, "utf-8"));

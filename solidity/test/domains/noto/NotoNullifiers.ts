@@ -1,8 +1,7 @@
-import { loadFixture } from "@nomicfoundation/hardhat-toolbox/network-helpers";
 import { expect } from "chai";
-import { ethers } from "hardhat";
+import { ethers, networkHelpers } from "../../helpers/network";
 import { Merkletree, InMemoryDB, str2Bytes, HashAlgorithm, Hash } from "@iden3/js-merkletree";
-import { Noto, NotoNullifiers } from "../../../typechain-types";
+import type { Noto, NotoNullifiers } from "../../../typechain-types";
 import {
   deployNotoFactory,
   registerNotoNullifiersImplementation,
@@ -16,7 +15,7 @@ import {
   newUnlockHash,
   newUTXO,
   randomBytes32,
-  UTXO,
+  type UTXO,
 } from "./util";
 import { randomBytes } from "crypto";
 
@@ -48,7 +47,7 @@ describe("NotoNullifiers", function () {
     let txo4: UTXO;
 
     before(async function () {
-      ({ noto, notary } = await loadFixture(deployNotoFixture));
+      ({ noto, notary } = await networkHelpers.loadFixture(deployNotoFixture));
       const storage1 = new InMemoryDB(str2Bytes(""), HashAlgorithm.Keccak256);
       smtNotary = new Merkletree(storage1, true, 64);
     });
@@ -182,7 +181,7 @@ describe("NotoNullifiers", function () {
       let lockStateSecondLock: string;
 
       before(async function () {
-        ({ noto, notary } = await loadFixture(deployNotoFixture));
+        ({ noto, notary } = await networkHelpers.loadFixture(deployNotoFixture));
         const storage1 = new InMemoryDB(str2Bytes(""), HashAlgorithm.Keccak256);
         smtNotary = new Merkletree(storage1, true, 64);
       });
@@ -376,7 +375,7 @@ describe("NotoNullifiers", function () {
       let smtNotary: Merkletree;
 
       before(async function () {
-        ({ noto, notary } = await loadFixture(deployNotoFixture));
+        ({ noto, notary } = await networkHelpers.loadFixture(deployNotoFixture));
         const storage1 = new InMemoryDB(str2Bytes(""), HashAlgorithm.Keccak256);
         smtNotary = new Merkletree(storage1, true, 64);
       });
@@ -415,7 +414,7 @@ describe("NotoNullifiers", function () {
       let lockStateAfterSuccessfulLock: string;
 
       before(async function () {
-        ({ noto, notary } = await loadFixture(deployNotoFixture));
+        ({ noto, notary } = await networkHelpers.loadFixture(deployNotoFixture));
         const storage1 = new InMemoryDB(str2Bytes(""), HashAlgorithm.Keccak256);
         smtNotary = new Merkletree(storage1, true, 64);
       });

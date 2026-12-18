@@ -3,9 +3,10 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "type": "module",
   "scripts": {
     "compile": "hardhat compile",
-    "test": "hardhat test --network hardhat"
+    "test": "hardhat test"
   },
   "author": "",
   "license": "Apache-2.0",
@@ -13,27 +14,23 @@
     "@iden3/contracts": "github:kaleido-io/contracts#keccak256",
     "@iden3/js-merkletree": "github:kaleido-io/js-merkletree#1317ade585d402f7304748cf02a8adc19e27fb59",
     "@lfdecentralizedtrust/zeto-contracts": "v0.2.2",
-    "@nomicfoundation/hardhat-network-helpers": "^1.0.10",
-    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "@nomicfoundation/hardhat-ethers": "^4.2.3",
+    "@nomicfoundation/hardhat-ethers-chai-matchers": "^3.0.14",
+    "@nomicfoundation/hardhat-mocha": "^4.0.2",
+    "@nomicfoundation/hardhat-network-helpers": "^3.0.12",
+    "@nomicfoundation/hardhat-typechain": "^3.1.3",
     "@openzeppelin/contracts": "^5.1.0",
     "@openzeppelin/contracts-upgradeable": "^5.1.0",
-    "@openzeppelin/hardhat-upgrades": "^3.2.1",
-    "@typechain/hardhat": "^9.1.0",
-    "@types/chai": "^4.3.11",
-    "@types/mocha": "^10.0.6",
-    "@types/sinon-chai": "^3.2.12",
-    "chai": "^4.2.0",
+    "@types/chai": "^5.2.3",
+    "@types/mocha": "^10.0.10",
+    "chai": "^6.3.0",
     "ethers": "^6.13.1",
-    "hardhat": "^2.19.4",
-    "ts-node": "^10.9.2"
+    "hardhat": "^3.25.0",
+    "mocha": "^12.0.3"
   },
   "overrides": {
-    "lodash": "^4.18.1",
-    "solc": {
-      "tmp": "^0.2.7"
-    },
-    "@ethersproject/providers": {
-      "ws": "^8.21.0"
+    "ethers": {
+      "ws": "^8.23.2"
     }
   }
 }

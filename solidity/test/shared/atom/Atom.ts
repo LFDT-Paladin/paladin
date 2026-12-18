@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { ZeroHash } from "ethers";
-import { ethers } from "hardhat";
-import { Atom, Noto } from "../../../typechain-types";
+import { ethers } from "../../helpers/network";
+import type { Atom, Noto } from "../../../typechain-types";
 import {
   deployNotoInstance,
   doLock,
@@ -10,8 +10,8 @@ import {
   encodeUpdateLockArgs,
   fakeTXO,
   newUnlockHash,
-  NotoCreateLockArgs,
-  NotoUpdateLockArgs,
+  type NotoCreateLockArgs,
+  type NotoUpdateLockArgs,
   randomBytes32,
 } from "../../domains/noto/util";
 

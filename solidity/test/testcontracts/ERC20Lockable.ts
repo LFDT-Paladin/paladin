@@ -1,6 +1,6 @@
 import { expect } from "chai";
 import type { ContractTransactionResponse, Signer } from "ethers";
-import { ethers } from "hardhat";
+import { ethers } from "../helpers/network";
 import type { ERC20Lockable } from "../../typechain-types";
 import {
   createTokenLock,
