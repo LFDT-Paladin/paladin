@@ -13,5 +13,5 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/** Mock client, WireMock stubs, and Testcontainers support for testing Paladin SDK consumers. */
+/** In-memory mock client, fixtures, and assertions for testing Paladin SDK consumers. */
 package org.lfdt.paladin.sdk.testing;
