@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.List;
@@ -31,32 +32,45 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lfdt.paladin.sdk.client.PaladinClient;
 import org.lfdt.paladin.sdk.client.exception.PaladinException;
+import org.lfdt.paladin.sdk.core.json.PaladinObjectMapper;
 import org.lfdt.paladin.sdk.core.types.Bytes32;
 import org.lfdt.paladin.sdk.core.types.EthAddress;
-import org.lfdt.paladin.sdk.domains.FakeRpcClient;
+import org.lfdt.paladin.sdk.testing.mock.MockRpcClient;
 
-@SuppressWarnings("resource") // FakeRpcClient.close() is a no-op
+@SuppressWarnings("resource") // in-memory client; tests do not close it
 class NotoFactoryTest {
 
   private static final String TX_ID = "00000000-0000-0000-0000-0000000000bb";
   private static final String CONTRACT = "0x0102030405060708090a0b0c0d0e0f1011121314";
 
-  private FakeRpcClient rpc;
+  private MockRpcClient rpc;
   private NotoFactory factory;
 
   @BeforeEach
   void setUp() {
-    rpc = new FakeRpcClient().respond("ptx_sendTransaction", "\"" + TX_ID + "\"");
+    rpc = new MockRpcClient();
+    rpc.on("ptx_sendTransaction").thenReturn(TX_ID);
     factory = new NotoFactory(PaladinClient.wrap(rpc), "noto");
   }
 
-  private static String receipt(final boolean success) {
-    return "{\"id\":\""
-        + TX_ID
-        + "\",\"sequence\":1,\"success\":"
-        + success
-        + (success ? ",\"contractAddress\":\"" + CONTRACT + "\"" : ",\"failureMessage\":\"boom\"")
-        + "}";
+  private static JsonNode receipt(final boolean success) {
+    return json(
+        "{\"id\":\""
+            + TX_ID
+            + "\",\"sequence\":1,\"success\":"
+            + success
+            + (success
+                ? ",\"contractAddress\":\"" + CONTRACT + "\""
+                : ",\"failureMessage\":\"boom\"")
+            + "}");
+  }
+
+  private static JsonNode json(final String raw) {
+    try {
+      return PaladinObjectMapper.shared().readTree(raw);
+    } catch (final JsonProcessingException e) {
+      throw new AssertionError(e);
+    }
   }
 
   @Test
@@ -69,7 +83,7 @@ class NotoFactoryTest {
 
     assertEquals(UUID.fromString(TX_ID), deployment.id().join());
     assertSame(deployment.id(), deployment.transaction().id());
-    final JsonNode body = rpc.lastCall("ptx_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("ptx_sendTransaction").param(0);
     assertEquals("private", body.get("type").asText());
     assertEquals("noto", body.get("domain").asText());
     assertEquals("alice", body.get("from").asText());
@@ -103,7 +117,7 @@ class NotoFactoryTest {
 
     factory.newNoto("alice", NotoConstructorParams.hooks("notary", hooks), Optional.of("deploy-1"));
 
-    final JsonNode body = rpc.lastCall("ptx_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("ptx_sendTransaction").param(0);
     assertEquals("deploy-1", body.get("idempotencyKey").asText());
     assertEquals("hooks", optionsTuple(body.get("abi").get(0)).get("name").asText());
     final JsonNode data = body.get("data");
@@ -118,7 +132,7 @@ class NotoFactoryTest {
 
   @Test
   void waitForDeployReturnsTheToken() {
-    rpc.respond("ptx_getTransactionReceipt", receipt(true));
+    rpc.on("ptx_getTransactionReceipt").thenReturn(receipt(true));
 
     final NotoInstance token =
         factory
@@ -133,7 +147,7 @@ class NotoFactoryTest {
 
   @Test
   void waitForDeployWithATimeoutReturnsTheToken() {
-    rpc.respond("ptx_getTransactionReceipt", receipt(true));
+    rpc.on("ptx_getTransactionReceipt").thenReturn(receipt(true));
 
     final NotoInstance token =
         factory
@@ -146,7 +160,7 @@ class NotoFactoryTest {
 
   @Test
   void waitForDeployFailsWhenTheDeploymentFails() {
-    rpc.respond("ptx_getTransactionReceipt", receipt(false));
+    rpc.on("ptx_getTransactionReceipt").thenReturn(receipt(false));
     final NotoDeployment deployment =
         factory.newNoto("alice", NotoConstructorParams.basic("n"), Optional.empty());
 
@@ -160,8 +174,8 @@ class NotoFactoryTest {
 
   @Test
   void waitForDeployFailsWhenNoContractWasCreated() {
-    rpc.respond(
-        "ptx_getTransactionReceipt", "{\"id\":\"" + TX_ID + "\",\"sequence\":1,\"success\":true}");
+    rpc.on("ptx_getTransactionReceipt")
+        .thenReturn(json("{\"id\":\"" + TX_ID + "\",\"sequence\":1,\"success\":true}"));
     final NotoDeployment deployment =
         factory.newNoto("alice", NotoConstructorParams.basic("n"), Optional.empty());
 
@@ -175,8 +189,8 @@ class NotoFactoryTest {
 
   @Test
   void usingDeploysThroughAnotherClient() {
-    final FakeRpcClient other =
-        new FakeRpcClient().respond("ptx_sendTransaction", "\"" + TX_ID + "\"");
+    final MockRpcClient other = new MockRpcClient();
+    other.on("ptx_sendTransaction").thenReturn(TX_ID);
 
     final NotoFactory moved = factory.using(PaladinClient.wrap(other));
     moved.newNoto("alice", NotoConstructorParams.basic("notary"), Optional.empty());

@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Optional;
@@ -32,15 +33,17 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.lfdt.paladin.sdk.client.PaladinClient;
+import org.lfdt.paladin.sdk.client.exception.PaladinRpcException;
 import org.lfdt.paladin.sdk.client.tx.SentTransaction;
 import org.lfdt.paladin.sdk.core.json.PaladinObjectMapper;
 import org.lfdt.paladin.sdk.core.types.Bytes32;
 import org.lfdt.paladin.sdk.core.types.EthAddress;
 import org.lfdt.paladin.sdk.core.types.HexBytes;
 import org.lfdt.paladin.sdk.core.types.HexUint256;
-import org.lfdt.paladin.sdk.domains.FakeRpcClient;
+import org.lfdt.paladin.sdk.testing.mock.MockRpcClient;
+import org.lfdt.paladin.sdk.testing.mock.RecordedCall;
 
-@SuppressWarnings("resource") // FakeRpcClient.close() is a no-op
+@SuppressWarnings("resource") // in-memory client; tests do not close it
 class NotoInstanceTest {
 
   private static final String TX_ID = "00000000-0000-0000-0000-0000000000aa";
@@ -55,12 +58,13 @@ class NotoInstanceTest {
   private static final List<UnlockRecipient> RECIPIENTS =
       List.of(new UnlockRecipient("bob", HexUint256.of(5)));
 
-  private FakeRpcClient rpc;
+  private MockRpcClient rpc;
   private NotoInstance token;
 
   @BeforeEach
   void setUp() {
-    rpc = new FakeRpcClient().respond("ptx_sendTransaction", "\"" + TX_ID + "\"");
+    rpc = new MockRpcClient();
+    rpc.on("ptx_sendTransaction").thenReturn(TX_ID);
     token = new NotoInstance(PaladinClient.wrap(rpc), "noto-test", ADDRESS);
   }
 
@@ -172,7 +176,7 @@ class NotoInstanceTest {
     final SentTransaction sent = op.send().apply(token);
 
     assertEquals(UUID.fromString(TX_ID), sent.id().join());
-    final JsonNode body = rpc.lastCall("ptx_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("ptx_sendTransaction").param(0);
     assertEquals(op.isPublic() ? "public" : "private", body.get("type").asText());
     if (op.isPublic()) {
       assertFalse(body.has("domain"));
@@ -192,7 +196,7 @@ class NotoInstanceTest {
     token.unlock(
         "alice", new NotoUnlockParams(LOCK_ID, "alice", RECIPIENTS, null), Optional.empty());
 
-    final JsonNode data = rpc.lastCall("ptx_sendTransaction").body().get("data");
+    final JsonNode data = rpc.lastCall("ptx_sendTransaction").param(0).get("data");
     assertEquals(LOCK_ID.toString(), data.get("lockId").asText());
     assertEquals("alice", data.get("from").asText());
     assertEquals("bob", data.get("recipients").get(0).get("to").asText());
@@ -205,31 +209,30 @@ class NotoInstanceTest {
     token.mint("alice", new NotoMintParams("bob", AMOUNT, DATA), Optional.of("mint-1"));
     token.spendLock("alice", new NotoSpendLockParams(LOCK_ID, DATA, DATA), Optional.of("spend-1"));
 
-    final List<FakeRpcClient.Call> sends =
-        rpc.calls().stream().filter(c -> c.method().equals("ptx_sendTransaction")).toList();
-    assertEquals("mint-1", sends.get(0).body().get("idempotencyKey").asText());
-    assertEquals("spend-1", sends.get(1).body().get("idempotencyKey").asText());
+    final List<RecordedCall> sends = rpc.calls("ptx_sendTransaction");
+    assertEquals("mint-1", sends.get(0).param(0).get("idempotencyKey").asText());
+    assertEquals("spend-1", sends.get(1).param(0).get("idempotencyKey").asText());
   }
 
   @Test
   void readsNameSymbolAndDecimals() {
-    rpc.respond("ptx_call", "\"Cash\"");
+    rpc.on("ptx_call").thenReturn("Cash");
     assertEquals("Cash", token.name("alice").join());
     assertCall("name");
 
-    rpc.respond("ptx_call", "\"CSH\"");
+    rpc.on("ptx_call").thenReturn("CSH");
     assertEquals("CSH", token.symbol("alice").join());
     assertCall("symbol");
 
-    rpc.respond("ptx_call", "4");
+    rpc.on("ptx_call").thenReturn(4);
     assertEquals(4, token.decimals("alice").join());
     assertCall("decimals");
   }
 
   @Test
   void readsBalance() {
-    rpc.respond(
-        "ptx_call", "{\"totalBalance\":\"0x64\",\"totalStates\":\"0x2\",\"overflow\":true}");
+    rpc.on("ptx_call")
+        .thenReturn(json("{\"totalBalance\":\"0x64\",\"totalStates\":\"0x2\",\"overflow\":true}"));
 
     final NotoBalanceOfResult balance = token.balanceOf("alice", "bob").join();
 
@@ -253,8 +256,8 @@ class NotoInstanceTest {
 
   @Test
   void usingSubmitsThroughAnotherClient() {
-    final FakeRpcClient other =
-        new FakeRpcClient().respond("ptx_sendTransaction", "\"" + TX_ID + "\"");
+    final MockRpcClient other = new MockRpcClient();
+    other.on("ptx_sendTransaction").thenReturn(TX_ID);
 
     final NotoInstance moved = token.using(PaladinClient.wrap(other));
     moved.burn("alice", new NotoBurnParams(AMOUNT, null), Optional.empty());
@@ -278,25 +281,33 @@ class NotoInstanceTest {
 
   @Test
   void surfacesRpcFailures() {
-    final FakeRpcClient failing = new FakeRpcClient();
+    final MockRpcClient failing = new MockRpcClient();
     final NotoInstance broken = token.using(PaladinClient.wrap(failing));
 
     final SentTransaction sent =
         broken.transfer("alice", new NotoTransferParams("bob", AMOUNT, null), Optional.empty());
 
     assertSame(
-        IllegalStateException.class,
+        PaladinRpcException.class,
         assertThrows(Exception.class, () -> sent.id().join()).getCause().getClass());
   }
 
   private JsonNode assertCall(final String function) {
-    final JsonNode body = rpc.lastCall("ptx_call").body();
+    final JsonNode body = rpc.lastCall("ptx_call").param(0);
     assertEquals("private", body.get("type").asText());
     assertEquals("noto-test", body.get("domain").asText());
     assertEquals(function, body.get("function").asText());
     assertEquals(ADDRESS.toString(), body.get("to").asText());
     assertEquals("alice", body.get("from").asText());
     return body;
+  }
+
+  private static JsonNode json(final String raw) {
+    try {
+      return PaladinObjectMapper.shared().readTree(raw);
+    } catch (final JsonProcessingException e) {
+      throw new AssertionError(e);
+    }
   }
 
   private static boolean hasFunction(final JsonNode abi, final String function) {

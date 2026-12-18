@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.Optional;
@@ -30,31 +31,44 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.lfdt.paladin.sdk.client.PaladinClient;
 import org.lfdt.paladin.sdk.client.exception.PaladinException;
+import org.lfdt.paladin.sdk.core.json.PaladinObjectMapper;
 import org.lfdt.paladin.sdk.core.types.EthAddress;
-import org.lfdt.paladin.sdk.domains.FakeRpcClient;
+import org.lfdt.paladin.sdk.testing.mock.MockRpcClient;
 
-@SuppressWarnings("resource") // FakeRpcClient.close() is a no-op
+@SuppressWarnings("resource") // in-memory client; tests do not close it
 class ZetoFactoryTest {
 
   private static final String TX_ID = "00000000-0000-0000-0000-0000000000bb";
   private static final String CONTRACT = "0x0102030405060708090a0b0c0d0e0f1011121314";
 
-  private FakeRpcClient rpc;
+  private MockRpcClient rpc;
   private ZetoFactory factory;
 
   @BeforeEach
   void setUp() {
-    rpc = new FakeRpcClient().respond("ptx_sendTransaction", "\"" + TX_ID + "\"");
+    rpc = new MockRpcClient();
+    rpc.on("ptx_sendTransaction").thenReturn(TX_ID);
     factory = new ZetoFactory(PaladinClient.wrap(rpc), "zeto");
   }
 
-  private static String receipt(final boolean success) {
-    return "{\"id\":\""
-        + TX_ID
-        + "\",\"sequence\":1,\"success\":"
-        + success
-        + (success ? ",\"contractAddress\":\"" + CONTRACT + "\"" : ",\"failureMessage\":\"boom\"")
-        + "}";
+  private static JsonNode receipt(final boolean success) {
+    return json(
+        "{\"id\":\""
+            + TX_ID
+            + "\",\"sequence\":1,\"success\":"
+            + success
+            + (success
+                ? ",\"contractAddress\":\"" + CONTRACT + "\""
+                : ",\"failureMessage\":\"boom\"")
+            + "}");
+  }
+
+  private static JsonNode json(final String raw) {
+    try {
+      return PaladinObjectMapper.shared().readTree(raw);
+    } catch (final JsonProcessingException e) {
+      throw new AssertionError(e);
+    }
   }
 
   @Test
@@ -64,7 +78,7 @@ class ZetoFactoryTest {
 
     assertEquals(UUID.fromString(TX_ID), deployment.id().join());
     assertSame(deployment.id(), deployment.transaction().id());
-    final JsonNode body = rpc.lastCall("ptx_sendTransaction").body();
+    final JsonNode body = rpc.lastCall("ptx_sendTransaction").param(0);
     assertEquals("private", body.get("type").asText());
     assertEquals("zeto", body.get("domain").asText());
     assertEquals("alice", body.get("from").asText());
@@ -83,12 +97,12 @@ class ZetoFactoryTest {
     factory.newZeto("alice", new ZetoConstructorParams("Zeto_Anon"), Optional.of("deploy-1"));
 
     assertEquals(
-        "deploy-1", rpc.lastCall("ptx_sendTransaction").body().get("idempotencyKey").asText());
+        "deploy-1", rpc.lastCall("ptx_sendTransaction").param(0).get("idempotencyKey").asText());
   }
 
   @Test
   void waitForDeployReturnsTheToken() {
-    rpc.respond("ptx_getTransactionReceipt", receipt(true));
+    rpc.on("ptx_getTransactionReceipt").thenReturn(receipt(true));
 
     final ZetoInstance token =
         factory
@@ -103,7 +117,7 @@ class ZetoFactoryTest {
 
   @Test
   void waitForDeployWithATimeoutReturnsTheToken() {
-    rpc.respond("ptx_getTransactionReceipt", receipt(true));
+    rpc.on("ptx_getTransactionReceipt").thenReturn(receipt(true));
 
     final ZetoInstance token =
         factory
@@ -116,7 +130,7 @@ class ZetoFactoryTest {
 
   @Test
   void waitForDeployFailsWhenTheDeploymentFails() {
-    rpc.respond("ptx_getTransactionReceipt", receipt(false));
+    rpc.on("ptx_getTransactionReceipt").thenReturn(receipt(false));
     final ZetoDeployment deployment =
         factory.newZeto("alice", new ZetoConstructorParams("Zeto_Anon"), Optional.empty());
 
@@ -130,8 +144,8 @@ class ZetoFactoryTest {
 
   @Test
   void usingDeploysThroughAnotherClient() {
-    final FakeRpcClient other =
-        new FakeRpcClient().respond("ptx_sendTransaction", "\"" + TX_ID + "\"");
+    final MockRpcClient other = new MockRpcClient();
+    other.on("ptx_sendTransaction").thenReturn(TX_ID);
 
     final ZetoFactory moved = factory.using(PaladinClient.wrap(other));
     moved.newZeto("alice", new ZetoConstructorParams("Zeto_Anon"), Optional.empty());
