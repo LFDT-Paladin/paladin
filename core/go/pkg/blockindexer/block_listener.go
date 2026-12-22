@@ -27,6 +27,7 @@ import (
 	"github.com/LFDT-Paladin/paladin/config/pkg/confutil"
 	"github.com/LFDT-Paladin/paladin/config/pkg/pldconf"
 	"github.com/LFDT-Paladin/paladin/core/internal/msgs"
+	"github.com/LFDT-Paladin/paladin/core/pkg/ethclient"
 	"github.com/hyperledger-firefly/signer/pkg/ethtypes"
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/log"
@@ -182,7 +183,8 @@ func (bl *blockListener) getBlockInfoByNumber(ctx context.Context, blockNumber e
 	log.L(ctx).Debugf("Fetching block by number %d", blockNumber)
 	err := bl.wsConn.CallRPC(ctx, &info, "eth_getBlockByNumber", blockNumber, true)
 	if err != nil {
-		if isNotFound(err) {
+		// Avalanche clients return an error, rather than null, for a block above their last finalized block
+		if isNotFound(err) || ethclient.MapError(err) == ethclient.ErrorReasonNotFound {
 			return nil, nil
 		}
 		return nil, err

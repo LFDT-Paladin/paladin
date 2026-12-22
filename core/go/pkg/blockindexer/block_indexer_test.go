@@ -405,6 +405,36 @@ func TestBlockIndexerCatchUpToHeadFromZeroNoConfirmations(t *testing.T) {
 	}
 }
 
+func TestBlockIndexerBatchTimeoutWithUnfinalizedErrorAtHead(t *testing.T) {
+	_, bi, mRPC, blDone := newTestBlockIndexer(t)
+	defer blDone()
+
+	bi.batchTimeout = 1 * time.Microsecond
+	bi.batchSize = 100
+
+	blocks, receipts := testBlockArray(t, 1)
+	mRPC.On("CallRPC", mock.Anything, mock.Anything, "eth_getBlockByNumber", mock.MatchedBy(func(params []interface{}) bool {
+		return params[0].(ethtypes.HexUint64) == 1
+	})).Return(rpcclient.WrapRPCError(rpcclient.RPCCodeInternalError, fmt.Errorf("cannot query unfinalized data")))
+	mockBlocksRPCCalls(mRPC, blocks, receipts)
+
+	bi.requiredConfirmations = 0
+
+	utBatchNotify := make(chan []*pldapi.IndexedBlock, 1)
+	addBlockPostCommit(bi, func(blocks []*pldapi.IndexedBlock) { utBatchNotify <- blocks })
+
+	bi.startOrReset() // do not start block listener
+
+	// The batch is not full, so it is only written once the indexer finds there are no more blocks
+	select {
+	case notifiedBlocks := <-utBatchNotify:
+		assert.Len(t, notifiedBlocks, 1)
+		checkIndexedBlockEqual(t, blocks[0], notifiedBlocks[0])
+	case <-time.After(5 * time.Second):
+		t.Fatal("block was not indexed")
+	}
+}
+
 func TestBlockIndexerBatchTimeoutOne(t *testing.T) {
 	_, bi, mRPC, blDone := newTestBlockIndexer(t)
 	defer blDone()
