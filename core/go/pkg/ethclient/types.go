@@ -76,7 +76,6 @@ func MapError(err error) ErrorReason {
 		return ErrorKnownTransaction
 	case strings.Contains(errString, "reverted"):
 		return ErrorReasonTransactionReverted
-	// https://docs.avax.network/quickstart/integrate-exchange-with-avalanche#determining-finality
 	case strings.Contains(errString, "cannot query unfinalized data"):
 		return ErrorReasonNotFound
 	case strings.Contains(errString, "the method net_version does not exist/is not available"):
