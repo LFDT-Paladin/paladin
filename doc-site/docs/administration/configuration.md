@@ -332,6 +332,7 @@
 
 | Key | Description | Type | Default |
 |-----|-------------|------|---------|
+| requestTimeout | Time to wait for a remote node to reply to a verifier request before it fails | `string` | `"30s"` |
 | verifierCache | Verifier cache configuration | [`CacheConfig`](#identityresolververifiercache) | - |
 
 ## identityResolver.verifierCache

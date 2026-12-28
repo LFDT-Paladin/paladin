@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LFDT-Paladin/paladin/config/pkg/confutil"
 	"github.com/LFDT-Paladin/paladin/config/pkg/pldconf"
 	"github.com/LFDT-Paladin/paladin/core/internal/components"
 	"github.com/LFDT-Paladin/paladin/core/mocks/componentsmocks"
@@ -82,6 +83,7 @@ func TestNewIdentityResolver(t *testing.T) {
 	assert.NotNil(t, ir)
 	assert.NotNil(t, ir.(*identityResolver).inflightRequests)
 	assert.NotNil(t, ir.(*identityResolver).inflightRequestsMutex)
+	assert.Equal(t, 30*time.Second, ir.(*identityResolver).requestTimeout)
 }
 func TestCacheKey(t *testing.T) {
 	tests := []struct {
@@ -210,7 +212,9 @@ func TestHandlePaladinMsg_ResolveVerifierResponse(t *testing.T) {
 	errChan := make(chan error, 1)
 
 	ir.inflightRequestsMutex.Lock()
+	timer := time.NewTimer(time.Minute)
 	ir.inflightRequests[correlationIDStr] = &inflightRequest{
+		timer: timer,
 		resolved: func(ctx context.Context, verifier string) {
 			resolvedChan <- verifier
 		},
@@ -246,6 +250,7 @@ func TestHandlePaladinMsg_ResolveVerifierResponse(t *testing.T) {
 	_, exists := ir.inflightRequests[correlationIDStr]
 	ir.inflightRequestsMutex.Unlock()
 	assert.False(t, exists, "Inflight request should be removed after resolution")
+	assert.False(t, timer.Stop(), "Timeout should be stopped after resolution")
 }
 
 func TestHandlePaladinMsg_ResolveVerifierError(t *testing.T) {
@@ -278,7 +283,9 @@ func TestHandlePaladinMsg_ResolveVerifierError(t *testing.T) {
 	errChan := make(chan error, 1)
 
 	ir.inflightRequestsMutex.Lock()
+	timer := time.NewTimer(time.Minute)
 	ir.inflightRequests[correlationIDStr] = &inflightRequest{
+		timer: timer,
 		resolved: func(ctx context.Context, verifier string) {
 			resolvedChan <- verifier
 		},
@@ -315,6 +322,7 @@ func TestHandlePaladinMsg_ResolveVerifierError(t *testing.T) {
 	_, exists := ir.inflightRequests[correlationIDStr]
 	ir.inflightRequestsMutex.Unlock()
 	assert.False(t, exists, "Inflight request should be removed after error")
+	assert.False(t, timer.Stop(), "Timeout should be stopped after error")
 }
 
 func TestHandlePaladinMsg_UnknownMessageType(t *testing.T) {
@@ -507,6 +515,7 @@ func TestResolveVerifierAsync_Remote_Success(t *testing.T) {
 		transportManager:      mockTransportManager,
 		inflightRequests:      make(map[string]*inflightRequest),
 		inflightRequestsMutex: &sync.Mutex{},
+		requestTimeout:        time.Hour,
 	}
 
 	mockTransportManager.On("Send", mock.Anything, mock.MatchedBy(func(msg *components.FireAndForgetMessageSend) bool {
@@ -577,6 +586,7 @@ func TestResolveVerifierAsync_Remote_ErrorHandler(t *testing.T) {
 		transportManager:      mockTransportManager,
 		inflightRequests:      make(map[string]*inflightRequest),
 		inflightRequestsMutex: &sync.Mutex{},
+		requestTimeout:        time.Hour,
 	}
 
 	errChan := make(chan error, 1)
@@ -610,6 +620,38 @@ func TestResolveVerifierAsync_Remote_ErrorHandler(t *testing.T) {
 	case <-time.After(1 * time.Second):
 		t.Fatal("timeout waiting for error handler result")
 	}
+}
+
+func TestResolveVerifierAsync_Remote_Timeout(t *testing.T) {
+	ctx := context.Background()
+	mockTransportManager := componentsmocks.NewTransportManager(t)
+	ir := NewIdentityResolver(ctx, &pldconf.IdentityResolverConfig{RequestTimeout: confutil.P("100ms")}).(*identityResolver)
+	ir.nodeName = "testnode"
+	ir.transportManager = mockTransportManager
+
+	// The send succeeds, but no reply is ever received
+	mockTransportManager.On("Send", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+	errChan := make(chan error, 1)
+	ir.ResolveVerifierAsync(ctx, "something@remotenode", algorithms.Curve_SECP256K1, verifiers.ETH_ADDRESS,
+		func(ctx context.Context, verifier string) {
+			t.Errorf("unexpected resolution: %s", verifier)
+		},
+		func(ctx context.Context, err error) {
+			errChan <- err
+		},
+	)
+
+	select {
+	case err := <-errChan:
+		assert.ErrorContains(t, err, "PD012702")
+	case <-time.After(5 * time.Second):
+		t.Fatal("request did not time out")
+	}
+
+	ir.inflightRequestsMutex.Lock()
+	defer ir.inflightRequestsMutex.Unlock()
+	assert.Empty(t, ir.inflightRequests)
 }
 
 func TestResolveInflightRequest_NotFound(t *testing.T) {

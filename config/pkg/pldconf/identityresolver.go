@@ -17,10 +17,12 @@ package pldconf
 import "github.com/LFDT-Paladin/paladin/config/pkg/confutil"
 
 type IdentityResolverConfig struct {
-	VerifierCache CacheConfig `json:"verifierCache"`
+	RequestTimeout *string     `json:"requestTimeout"`
+	VerifierCache  CacheConfig `json:"verifierCache"`
 }
 
 var IdentityResolverDefaults = IdentityResolverConfig{
+	RequestTimeout: confutil.P("30s"),
 	VerifierCache: CacheConfig{
 		Capacity: confutil.P(1000),
 	},

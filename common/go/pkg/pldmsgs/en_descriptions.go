@@ -717,7 +717,8 @@ var (
 	MessageListenersReadPageSize = pdm("MessageListeners.readPageSize", "Page size for reading messages")
 
 	// IdentityResolverConfig field descriptions
-	IdentityResolverConfigVerifierCache = pdm("IdentityResolverConfig.verifierCache", "Verifier cache configuration")
+	IdentityResolverConfigRequestTimeout = pdm("IdentityResolverConfig.requestTimeout", "Time to wait for a remote node to reply to a verifier request before it fails")
+	IdentityResolverConfigVerifierCache  = pdm("IdentityResolverConfig.verifierCache", "Verifier cache configuration")
 
 	// PrivateTxManagerConfig field descriptions
 	PrivateTxManagerConfigWriter                         = pdm("PrivateTxManagerConfig.writer", "Writer configuration")

@@ -20,9 +20,11 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/i18n"
 	"github.com/LFDT-Paladin/paladin/common/go/pkg/log"
+	"github.com/LFDT-Paladin/paladin/config/pkg/confutil"
 	"github.com/LFDT-Paladin/paladin/config/pkg/pldconf"
 	"github.com/LFDT-Paladin/paladin/core/internal/components"
 	"github.com/LFDT-Paladin/paladin/core/internal/msgs"
@@ -46,11 +48,13 @@ type identityResolver struct {
 	inflightRequests      map[string]*inflightRequest
 	inflightRequestsMutex *sync.Mutex
 	verifierCache         cache.Cache[string, string]
+	requestTimeout        time.Duration
 }
 
 type inflightRequest struct {
 	resolved func(ctx context.Context, verifier string)
 	failed   func(ctx context.Context, err error)
+	timer    *time.Timer
 }
 
 func NewIdentityResolver(ctx context.Context, conf *pldconf.IdentityResolverConfig) components.IdentityResolver {
@@ -59,6 +63,7 @@ func NewIdentityResolver(ctx context.Context, conf *pldconf.IdentityResolverConf
 		inflightRequests:      make(map[string]*inflightRequest),
 		inflightRequestsMutex: &sync.Mutex{},
 		verifierCache:         cache.NewCache[string, string](&conf.VerifierCache, &pldconf.IdentityResolverDefaults.VerifierCache),
+		requestTimeout:        confutil.DurationMin(conf.RequestTimeout, 100*time.Millisecond, *pldconf.IdentityResolverDefaults.RequestTimeout),
 	}
 }
 
@@ -78,8 +83,6 @@ func (ir *identityResolver) PostInit(c components.AllComponents) error {
 }
 
 func (ir *identityResolver) Start() error {
-	//TODO start a reaper thread to clean up inflight requests that have been hanging around too long
-
 	return nil
 }
 
@@ -193,13 +196,17 @@ func (ir *identityResolver) ResolveVerifierAsync(ctx context.Context, lookup str
 		ir.addInflightRequest(requestID.String(), &inflightRequest{
 			resolved: cacheAndResolve,
 			failed:   failed,
+		}, func() {
+			// The request and the reply are both fire-and-forget, so either can be lost without an error
+			ir.failInflightRequest(ctx, requestID.String(), i18n.NewError(ctx, msgs.MsgResolveVerifierTimeout, ir.requestTimeout, lookup, algorithm))
 		})
 	}
 }
 
-func (ir *identityResolver) addInflightRequest(requestID string, request *inflightRequest) {
+func (ir *identityResolver) addInflightRequest(requestID string, request *inflightRequest, onTimeout func()) {
 	ir.inflightRequestsMutex.Lock()
 	defer ir.inflightRequestsMutex.Unlock()
+	request.timer = time.AfterFunc(ir.requestTimeout, onTimeout)
 	ir.inflightRequests[requestID] = request
 }
 
@@ -212,6 +219,7 @@ func (ir *identityResolver) resolveInflightRequest(ctx context.Context, requestI
 		return
 	}
 	delete(ir.inflightRequests, requestID)
+	request.timer.Stop()
 
 	// make sure we don't hold the lock while calling the callback
 	go request.resolved(ctx, verifier)
@@ -226,6 +234,7 @@ func (ir *identityResolver) failInflightRequest(ctx context.Context, requestID s
 		return
 	}
 	delete(ir.inflightRequests, requestID)
+	request.timer.Stop()
 
 	// make sure we don't hold the lock while calling the callback
 	go request.failed(ctx, err)
