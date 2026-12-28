@@ -12,7 +12,7 @@ ARG JVM_TYPE=hotspot
 ARG JVM_HEAP=normal
 
 # Stage 1: Builder base for all the sub-builds
-FROM ubuntu:24.04 AS base-builder   
+FROM ubuntu:26.04 AS base-builder   
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -158,7 +158,7 @@ RUN mkdir -p /build/go-migrate && \
     mv /build/go-migrate/migrate-${GO_MIGRATE_VERSION}/migrate /build/migrate
 
 # Stage 4: Pull together runtime
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:26.04 AS runtime
 
 ARG TARGETOS
 ARG TARGETARCH
