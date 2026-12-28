@@ -538,4 +538,5 @@ var (
 
 	// Entrypoint PD0127XX
 	MsgResolveVerifierRemoteFailed = pde("PD012701", "Failed to resolve verifier on remote node with lookup %s algorithm %s: Error %s")
+	MsgResolveVerifierTimeout      = pde("PD012702", "Timed out after %s waiting for remote node to resolve verifier with lookup %s algorithm %s")
 )
