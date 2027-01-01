@@ -38,7 +38,7 @@ jobs:
             build-mode: none
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           submodules: ${{ matrix.language == 'go' && 'recursive' || 'false' }}
@@ -53,7 +53,7 @@ jobs:
 
       - name: Checkout js-merkletree
         if: matrix.language == 'go'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: kaleido-io/js-merkletree
           path: solidity/js-merkletree
